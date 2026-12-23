@@ -212,21 +212,32 @@ test('workspace switching, wire preview, inbox arrival, sticky notes, zoom detai
     )
 
     // Inbox arrival: a new key is an arrival; the same list rebuilt, or cycling the front card, is not.
+    // The items are made up, so a rebuild of the list from the board (CI, a team's state or review
+    // comments coming in) would take them away mid-animation: the app's own writes wait until the end.
+    await app.eval(() => {
+      const f = (window as any).__fleetboard
+      f.putInbox = f.useInbox.setState
+      f.useInbox.setState = () => {}
+    })
     const cardAnimations = () => app.eval(() => document.querySelector('.it-card')?.getAnimations().length ?? -1)
     const item = (key: string, head: string) => ({ kind: 'notice', key, who: 'Fleet', sub: 'test', since: Date.now(), actions: [], tone: 'info', head, lines: [] })
-    await app.eval((one) => (window as any).__fleetboard.useInbox.setState({ items: [one], front: 'notice:1' }), item('notice:1', 'First'))
+    await app.eval((one) => (window as any).__fleetboard.putInbox({ items: [one], front: 'notice:1' }), item('notice:1', 'First'))
     await app.waitFor(async () => (await cardAnimations()) > 0, { label: 'a new item enters' })
     await app.waitFor(async () => ((await cardAnimations()) === 0 ? 'still' : false), { label: 'the entrance ends' })
-    await app.eval((one) => (window as any).__fleetboard.useInbox.setState({ items: [one] }), item('notice:1', 'First'))
+    await app.eval((one) => (window as any).__fleetboard.putInbox({ items: [one] }), item('notice:1', 'First'))
     assert.equal(await cardAnimations(), 0, 'a refresh that rebuilds the same item does not animate it')
     await app.eval((two) => {
       const f = (window as any).__fleetboard
-      f.useInbox.setState({ items: [...f.useInbox.getState().items, two] })
+      f.putInbox({ items: [...f.useInbox.getState().items, two] })
     }, item('notice:2', 'Second'))
     assert.equal(await cardAnimations(), 0, 'an arrival behind the front card leaves the front card alone')
-    await app.eval(() => (window as any).__fleetboard.useInbox.setState({ front: 'notice:2' }))
+    await app.eval(() => (window as any).__fleetboard.putInbox({ front: 'notice:2' }))
     assert.equal(await cardAnimations(), 0, 'cycling to an older card is not an arrival')
-    await app.eval(() => (window as any).__fleetboard.useInbox.setState({ items: [], front: null }))
+    await app.eval(() => {
+      const f = (window as any).__fleetboard
+      f.useInbox.setState = f.putInbox
+      f.putInbox({ items: [], front: null })
+    })
 
     // Wire creation: two clicks, with a preview in between that cancels every way out.
     await app.eval(() => (window as any).__fleetboard.useApp.getState().setTool('connector'))
