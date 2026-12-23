@@ -1,6 +1,6 @@
 import * as recovery from './recovery'
 import { guardedIpc } from './ipc'
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, powerMonitor, protocol, session, shell, webContents } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, powerMonitor, protocol, session, screen, shell, webContents } from 'electron'
 import { pathToFileURL } from 'node:url'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -17,6 +17,8 @@ import * as usage from './usage'
 import * as profiles from './profiles'
 import * as skills from './skills'
 import * as sweep from './sweep'
+import * as solo from './solo'
+import * as transcripts from './transcripts'
 import * as starter from './starter'
 import * as ci from './ci'
 import * as goal from './goal'
@@ -126,6 +128,26 @@ const ctx: MainContext = {
 /** Windows title-bar buttons: same height as the top bar, colored like the theme. */
 const overlayFor = (t: Theme) => ({ color: t.tokens.bg, symbolColor: t.tokens.muted, height: 46 })
 
+/** Windows of consoles the page has opened. They are not trusted senders (ipc.ts): the page speaks for them. */
+const popouts = new Set<BrowserWindow>()
+const closePopouts = () => {
+  for (const w of popouts) if (!w.isDestroyed()) w.destroy()
+}
+function popoutOptions(): Electron.BrowserWindowConstructorOptions {
+  const here = win && screen.getDisplayMatching(win.getBounds())
+  const other = screen.getAllDisplays().find((d) => d.id !== here?.id)?.workArea
+  return {
+    backgroundColor: themeById(store.getSettings().theme).tokens.bg,
+    icon: path.join(__dirname, '../../resources/icon.png'),
+    autoHideMenuBar: true,
+    minWidth: 360,
+    minHeight: 240,
+    // another monitor, when there is one: that is what it is for
+    ...(process.platform === 'win32' && process.env.FB_E2E_HEADLESS ? { x: -32000, y: -32000, skipTaskbar: true } : other ? { x: other.x + 40, y: other.y + 40 } : {}),
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false }
+  }
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1600,
@@ -156,10 +178,23 @@ function createWindow() {
       backgroundThrottling: false
     }
   })
-  win.webContents.setWindowOpenHandler(({ url }) => {
+  win.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    // a window of consoles, blank and drawn into by this page (chrome/Popouts.tsx)
+    if (url === 'about:blank' && frameName.startsWith('fb-popout-')) return { action: 'allow', overrideBrowserWindowOptions: popoutOptions() }
     // only web and mail links leave the app; other schemes could start arbitrary handlers
     if (/^(https?:\/\/|mailto:)/i.test(url)) shell.openExternal(url)
     return { action: 'deny' }
+  })
+  win.webContents.on('did-create-window', (child) => {
+    popouts.add(child)
+    child.on('closed', () => popouts.delete(child))
+    child.removeMenu()
+    child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    child.webContents.on('will-navigate', (e) => e.preventDefault())
+  })
+  // they are drawn by the page that opened them: when it reloads or goes, nothing is left to draw them
+  win.webContents.on('did-start-navigation', (e) => {
+    if (e.isMainFrame && !e.isSameDocument) closePopouts()
   })
   // Never let a stray link navigate the app window away; open it in the browser instead.
   win.webContents.on('will-navigate', (e, url) => {
@@ -193,6 +228,7 @@ function createWindow() {
     win.webContents.reload()
   })
   win.on('closed', () => {
+    closePopouts()
     win = null
   })
   win.on('close', (e) => {
@@ -446,7 +482,7 @@ app.whenReady().then(async () => {
   await step('core', registerCore)
   // every module that takes IPC, in one list, so this reads as the map it looks like. skills used to
   // be registered from inside profiles, which made its handlers appear to come from nowhere.
-  const modules = { store, recovery, fsops, cli, agents, git, usage, profiles, skills, goal, knowledge, ci, sweep, starter, journal, update }
+  const modules = { store, recovery, fsops, cli, agents, git, usage, profiles, skills, goal, knowledge, ci, sweep, starter, journal, update, solo, transcripts }
   for (const [name, m] of Object.entries(modules)) await step(name, () => m.register(ctx))
   // these two start servers, so they are awaited rather than listed
   await step('teams', () => fleet.register(ctx))

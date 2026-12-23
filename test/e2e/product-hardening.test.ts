@@ -7,6 +7,9 @@ test('first-team guide drafts without starting work, and persists dismissal', as
   const app = await App.launch({ sandbox: sb })
   try {
     await app.openProject(repo)
+    assert.equal(await app.eval(() => document.querySelector('.team-guide')), null, 'one agent needs no guide to teams')
+    await app.click('.cb-to')
+    await app.waitFor(() => app.eval(() => !!document.querySelector('.team-guide')), { label: 'the guide, with the bar on Team' })
     await app.click('.team-guide button', 'Draft a first goal')
     assert.match(await app.eval(() => (document.querySelector('.command-bar input') as HTMLInputElement).value), /one small bug/)
     assert.equal((await app.invoke('pty:list')).length, 0)

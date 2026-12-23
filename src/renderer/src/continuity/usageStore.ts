@@ -39,6 +39,8 @@ export const USAGE_AGENT_META: Record<UsageAgent, { label: string; color: string
   gemini: { label: 'Gemini', color: '#3ecf8e' }
 }
 export const USAGE_AGENT_IDS: UsageAgent[] = ['claude', 'codex', 'gemini']
+/** Whether this agent's logs say what it used: a custom agent has none to read. */
+export const countsTokens = (id: unknown): id is UsageAgent => USAGE_AGENT_IDS.includes(id as UsageAgent)
 
 interface UsageState {
   limits: Partial<Record<UsageAgent, UsageLimits>>

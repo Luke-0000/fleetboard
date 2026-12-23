@@ -15,12 +15,14 @@ export interface ThreadEntry {
   kind: ThreadKind
   text: string
   source?: 'voice' | 'typed'
+  /** what was typed, when `text` says who it went to as well: the up arrow brings this back */
+  said?: string
 }
 
 interface ThreadState {
   projectId: string | null
   entries: ThreadEntry[]
-  add: (kind: ThreadKind, text: string, source?: ThreadEntry['source']) => ThreadEntry
+  add: (kind: ThreadKind, text: string, source?: ThreadEntry['source'], said?: string) => ThreadEntry
   clear: () => void
 }
 
@@ -29,8 +31,8 @@ const MAX = 100
 export const useThread = create<ThreadState>((set, get) => ({
   projectId: null,
   entries: [],
-  add: (kind, text, source) => {
-    const e: ThreadEntry = { id: uid('th'), at: Date.now(), kind, text, source }
+  add: (kind, text, source, said) => {
+    const e: ThreadEntry = { id: uid('th'), at: Date.now(), kind, text, source, said }
     const entries = [...get().entries, e].slice(-MAX)
     set({ entries })
     persist(entries)

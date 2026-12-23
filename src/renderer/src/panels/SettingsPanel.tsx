@@ -3,10 +3,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Bot, Palette, Database, FolderOpen, Keyboard, Mic, Move, Minus, Plus, RefreshCw, Route, Settings as SettingsIcon, Smartphone, Tag, TerminalSquare, Trash2 } from 'lucide-react'
 import type { AgentDef } from '@shared/types'
 import type { UpdateCheck } from '../../../main/update'
-import { AGENTS, readsOnly, TEAM_AGENTS } from '@shared/agents'
+import { AGENTS, readsOnly, TEAM_AGENTS, validModel } from '@shared/agents'
 import { invoke, on } from '../lib/api'
 import { useApp } from '../state/store'
 import { Modal, Seg, Switch } from '../ui/Modal'
+import { ShortcutRows } from './shortcuts'
 import { AppearanceSection } from './AppearanceSection'
 
 const VOICES = [
@@ -35,38 +36,6 @@ const SECTIONS = [
   { id: 'data', label: 'Data', icon: Database },
   { id: 'keys', label: 'Shortcuts', icon: Keyboard }
 ]
-const SHORTCUTS: [string, string][] = [
-  ['Hold Space', 'Push to talk (or Alt+Space, see Voice)'],
-  ['@name', 'Direct a command at a console in the command bar'],
-  ['1 – 9 (empty bar)', 'Answer the Inbox card in front'],
-  ['Tab / Shift+Tab', 'Next / previous Inbox item (in the command bar)'],
-  ['Ctrl+I', 'Show all Inbox items'],
-  ['V', 'Select tool'],
-  ['P', 'Pen'],
-  ['R', 'Shapes'],
-  ['T', 'Text'],
-  ['E', 'Eraser'],
-  ['Delete', 'Remove the selection (asks before closing live consoles)'],
-  ['Esc', 'Close panel · leave focus · clear selection (inside a terminal, Esc goes to the CLI)'],
-  ['Ctrl + A', 'Select everything on the board'],
-  ['Ctrl + =  /  Ctrl + −', 'Zoom in / out'],
-  ['Scroll', 'Zoom at the cursor (CAD navigation)'],
-  ['Middle-drag', 'Pan, from anywhere on the board'],
-  ['Double-middle-click  /  Home  /  Z E', 'Zoom extents: fit everything'],
-  ['Z P', 'Zoom previous'],
-  ['Z W', 'Zoom window: drag the area to zoom into'],
-  ['Z O', 'Zoom to the selection'],
-  ['Click a tile  /  F  /  Ctrl + Shift + F', 'Focus: dive into it full screen'],
-  ['Ctrl + Shift + ←  /  →', 'Focus the previous / next console'],
-  ['Ctrl + Shift + F  /  Esc  /  Ctrl + scroll out', 'Leave focus, back to your view'],
-  ['Drag left → right', 'Window select: fully enclosed items'],
-  ['Drag right → left', 'Crossing select: anything touched'],
-  ['Shift + scroll  /  Alt + scroll', 'Pan sideways / up and down'],
-  ['Ctrl + 0', 'Fit everything'],
-  ['Ctrl + 1', 'Zoom to 100% around the center'],
-  ['Ctrl + scroll', 'Zoom, even over a console']
-]
-
 const PALETTE: readonly [string, ...string[]] = ['#ff7a45', '#f5b740', '#3ecf8e', '#60a5fa', '#c084fc', '#ec4899', '#2dd4bf', '#a8a29e']
 
 /** Split a command line into bin + args (handles simple quotes). */
@@ -246,6 +215,38 @@ export default function SettingsPanel({ section }: { section?: string }) {
                   {AGENTS.filter((a) => TEAM_AGENTS.includes(a.id)).map((a) => <option key={a.id} value={a.id}>{a.name}{installed.has(a.id) ? '' : ' (not installed)'}</option>)}
                 </select>
               </div>
+              {(['lead', 'worker', 'reviewer'] as const).map((role) => {
+                const tune = settings.teamTune?.[role] ?? {}
+                const claude = AGENTS.find((a) => a.id === 'claude')!.tune!
+                const label = { lead: 'Lead', worker: 'Worker', reviewer: 'Reviewer' }[role]
+                const save = (patch: { model?: string; effort?: string }) => set({ teamTune: { ...settings.teamTune, [role]: { ...tune, ...patch } } })
+                return (
+                  <div className="settings-row" key={role}>
+                    <div className="grow">
+                      <div>{label} model and effort</div>
+                      {role === 'lead' && <div className="muted small">For members that run Claude Code, from the next one started. A stronger Lead with lighter workers costs less.</div>}
+                    </div>
+                    <input
+                      className="input"
+                      style={{ width: 150 }}
+                      aria-label={`${label} model`}
+                      list="team-models"
+                      placeholder="Default model"
+                      defaultValue={tune.model ?? ''}
+                      onBlur={(e) => {
+                        const model = e.target.value.trim()
+                        if (model && !validModel(model)) return useApp.getState().toast(`"${model}" is not a model name, so it was not saved.`, 'warn')
+                        save({ model: model || undefined })
+                      }}
+                    />
+                    <select className="select" style={{ width: 130 }} aria-label={`${label} effort`} value={tune.effort ?? ''} onChange={(e) => save({ effort: e.target.value || undefined })}>
+                      <option value="">Default effort</option>
+                      {claude.efforts.map((x) => <option key={x}>{x}</option>)}
+                    </select>
+                  </div>
+                )
+              })}
+              <datalist id="team-models">{AGENTS.find((a) => a.id === 'claude')!.tune!.models.map((m) => <option key={m} value={m} />)}</datalist>
               <div className="small muted">Freebuff can lead and join teams through its terminal and MCP tools. Its current CLI has no headless mode, so choose another agent for background planning.</div>
 
               <div className="settings-row">
@@ -383,18 +384,7 @@ export default function SettingsPanel({ section }: { section?: string }) {
           <section data-section="keys">
             <h3 className="settings-h">Keyboard shortcuts</h3>
             <div className="settings-rows">
-              {SHORTCUTS.map(([k, v]) => (
-                <div key={k} className="settings-row" style={{ padding: '8px 14px' }}>
-                  <span className="grow muted">{v}</span>
-                  <span className="row" style={{ gap: 4 }}>
-                    {k.split('  /  ').map((part, i) => (
-                      <span key={i} className="kbd">
-                        {part}
-                      </span>
-                    ))}
-                  </span>
-                </div>
-              ))}
+              <ShortcutRows />
             </div>
           </section>
         </div>

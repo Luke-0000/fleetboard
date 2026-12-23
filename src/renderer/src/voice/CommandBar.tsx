@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronUp, CornerDownRight, Mic, Sparkles, Square } from 'lucide-react'
+import { ChevronUp, CornerDownRight, Mic, Sparkles, Square, Users } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import { ROLE_TINT, type ConsoleStatus } from '@shared/types'
 import { activeWs, allConsoles, useApp } from '../state/store'
 import { agentColor, agentLabel } from '../engine/consoles'
 import { STATUS_TEXT } from '../orchestration/fleet'
-import { norm } from './actions'
+import { nameOf, norm } from './actions'
+import { barConsole, runSlash, switchBar, tellClaude, toTeam, useBar, useToTeam } from './bar'
+import { parseSlash, slashOptions } from './slash'
 import { cancelPending, runCommand } from './planner'
 import { cancelListening, toggleListening } from './stt'
 import { stopSpeaking } from './tts'
@@ -37,6 +39,14 @@ export function CommandBar() {
     return f?.replyTo?.label ?? null
   })
 
+  const team = useToTeam()
+  const fresh = useApp((s) => agentLabel(s.settings.defaultAgent))
+  // selectors that read the board: they answer with a name, so the bar renders only when that changes
+  const to = useApp(() => {
+    const id = barConsole()
+    return id ? nameOf(id) : null
+  })
+
   return (
     <div className={`command-bar ${phase === 'listening' ? 'listening' : ''}`}>
       <OracleOrb />
@@ -60,7 +70,19 @@ export function CommandBar() {
               <CornerDownRight size={12} /> {replyTo}
             </span>
           )}
-          <CommandInput primary placeholder={replyTo ? `Answer ${replyTo} in your own words…` : helm ? 'Ask Oracle, or say "brainstorm …"' : 'Hold space to speak · @ to direct…'} />
+          {!replyTo && (
+            <button
+              className="cb-reply cb-to"
+              title={team ? 'What you type goes to Oracle and a team. Click (or Shift+Tab) to talk to one Claude instead' : `What you type ${to ? `goes to ${to}` : 'starts a new console'}. Click (or Shift+Tab) to give it to a team instead`}
+              onClick={switchBar}
+            >
+              {team ? <Users size={12} /> : <CornerDownRight size={12} />} {team ? 'Team' : (to ?? `New ${fresh}`)}
+            </button>
+          )}
+          <CommandInput
+            primary
+            placeholder={replyTo ? `Answer ${replyTo} in your own words…` : !team ? (to ? `Message ${to}  ·  / for commands` : 'What do you want to do?  ·  / for commands') : helm ? 'Ask Oracle, or say "brainstorm …"' : 'Hold space to speak · @ to direct…'}
+          />
         </div>
       </div>
       {phase === 'idle' && download && <span className="cb-sub">{downloadText(download.label, download.pct)}</span>}
@@ -125,6 +147,8 @@ interface MentionOption {
   color?: string
   team?: boolean
   status?: ConsoleStatus
+  /** a slash command: picking it runs it */
+  slash?: boolean
 }
 
 function useMentionOptions(query: string | null): MentionOption[] {
@@ -198,7 +222,9 @@ export function CommandInput({
   const draftN = useHelm((s) => (primary ? (s.draft?.n ?? 0) : 0))
   useEffect(() => {
     if (!primary || !draftN) return
-    const t = useHelm.getState().draft?.text ?? ''
+    const draftOf = useHelm.getState().draft
+    const t = draftOf?.text ?? ''
+    useBar.setState({ once: !!draftOf?.team })
     setText(t)
     setClosed(true)
     histPos.current = null
@@ -217,12 +243,20 @@ export function CommandInput({
     const m = /(^|\s)@([\w.-]*)$/.exec(text.slice(0, caret))
     return m?.[2] ?? null
   }, [text, caret, closed])
-  const options = useMentionOptions(query)
-  const open = query != null && options.length > 0
+  const mentions = useMentionOptions(query)
+  const slashed = useApp(() => primary && !!barConsole())
+  const slashes = useMemo((): MentionOption[] => (!primary || closed ? [] : slashOptions(text, !!slashed).map((s) => ({ key: s.name, token: s.name, label: `/${s.name}`, meta: s.about, slash: true }))), [primary, closed, text, slashed])
+  const options = slashes.length ? slashes : mentions
+  const open = options.length > 0
 
-  useEffect(() => setSel(0), [query])
+  useEffect(() => setSel(0), [query, slashes.length])
 
   const accept = (o: MentionOption) => {
+    if (o.slash) {
+      setText('')
+      useBar.setState({ once: false })
+      return void runSlash(`/${o.token}`)
+    }
     const before = text.slice(0, caret).replace(/@([\w.-]*)$/, `@${o.token} `)
     const after = text.slice(caret).replace(/^\S*\s?/, '')
     const next = before + after
@@ -238,7 +272,7 @@ export function CommandInput({
     useThread
       .getState()
       .entries.filter((e) => e.kind === 'user')
-      .map((e) => e.text)
+      .map((e) => e.said ?? e.text)
       .filter((t, i, a) => t !== a[i - 1])
 
   const submit = () => {
@@ -257,8 +291,10 @@ export function CommandInput({
     histPos.current = null
     // a question or finished work in front: the words go to that agent
     const f = primary && !useHelm.getState().card ? frontItem() : null
+    // "/data" can be the answer to it: then only a command known here is one
+    if (primary && (!f?.replyTo || parseSlash(t)?.known) && runSlash(t)) return void useBar.setState({ once: false })
     if (f?.replyTo && !t.startsWith('@')) {
-      useThread.getState().add('user', `→ ${f.replyTo.label}: ${t}`, 'typed')
+      useThread.getState().add('user', `→ ${f.replyTo.label}: ${t}`, 'typed', t)
       void f.replyTo.send(t)
       // only a reply that leaves at once is reported as sent: a charter is edited in front of you,
       // and work for a team waits at the gate, where the card that comes up is the feedback
@@ -266,6 +302,10 @@ export function CommandInput({
       else if (f.kind === 'ask') useApp.getState().toast(`Sent to ${f.replyTo.label}`, 'ok')
       return
     }
+    // an answer to Oracle's card or to "confirm?", and "@name …", are the planner's in either mode
+    const team = toTeam()
+    useBar.setState({ once: false })
+    if (primary && !team && !t.startsWith('@') && !useHelm.getState().card && !useVoice.getState().pending) return void tellClaude(t)
     runCommand(t, 'typed')
   }
 
@@ -304,6 +344,8 @@ export function CommandInput({
         spellCheck={false}
         onChange={(e) => {
           setText(e.target.value)
+          // the goal drafted for a team is gone: what comes next is not it
+          if (primary && !e.target.value) useBar.setState({ once: false })
           setCaret(e.target.selectionStart ?? e.target.value.length)
           setClosed(false)
           histPos.current = null
@@ -333,6 +375,10 @@ export function CommandInput({
             }
           }
           if (inboxKey(e)) return
+          if (primary && e.key === 'Tab' && e.shiftKey) {
+            e.preventDefault()
+            return switchBar()
+          }
           if (e.key === 'Enter') {
             e.preventDefault()
             submit()
@@ -341,6 +387,7 @@ export function CommandInput({
               e.preventDefault()
               e.stopPropagation()
               setText('')
+              if (primary) useBar.setState({ once: false })
               histPos.current = null
             } else {
               if (useVoice.getState().pending) cancelPending()
@@ -370,10 +417,10 @@ export function CommandInput({
       />
       {open && (
         <div className={`mention-pop ${popupAlign === 'right' ? 'up-right' : ''}`} onPointerDown={(e) => e.preventDefault()}>
-          <div className="mention-head">Direct to</div>
+          <div className="mention-head">{slashes.length ? 'Commands' : 'Direct to'}</div>
           {options.map((o, i) => (
             <button key={o.key} className={`mention-item ${i === sel ? 'on' : ''}`} onMouseEnter={() => setSel(i)} onClick={() => accept(o)}>
-              {o.team ? <span className="mi-team" style={{ background: o.color }} /> : <span className="dot" style={{ background: o.color }} />}
+              {o.slash ? null : o.team ? <span className="mi-team" style={{ background: o.color }} /> : <span className="dot" style={{ background: o.color }} />}
               <span className="mi-name">{o.label}</span>
               {o.status && (
                 <span className={`st-${o.status}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>

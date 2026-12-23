@@ -70,6 +70,8 @@ export function autoApproves(consoleId: string): boolean {
   return [consoleId, ...team.map((m) => m.id)].some((id) => {
     if (app.live[id]) return !!app.approving[id]
     const node = allConsoles().find((c) => c.id === id)
+    // auto mode answers its own prompts, like the auto-approval flag
+    if (node?.data.mode === 'auto') return true
     return node ? ((node.data.autoApprove as boolean | undefined) ?? app.settings.autoApprove) : true
   })
 }

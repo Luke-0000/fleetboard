@@ -18,6 +18,7 @@ import {
   X
 } from 'lucide-react'
 import { invoke } from '../lib/api'
+import { DiffLines, ReviewBar } from './DiffView'
 import { useApp } from '../state/store'
 import { git, refreshGit, useGitStatus, type GitBranch as Branch, type GitCommit, type GitFile, type GitPr, type GitRemote } from './gitStore'
 import { GithubMark } from './icons'
@@ -334,6 +335,8 @@ export function GitView({ cwd, variant }: { cwd: string; variant: 'node' | 'draw
         )}
       </div>
 
+      <ReviewBar review={cwd} cwd={cwd} />
+
       {/* ---------- recent / history ---------- */}
       <div className="gv-section">
         <div className="gv-sec-head">
@@ -407,7 +410,6 @@ function DiffViewer({ cwd, viewer, onClose }: { cwd: string; viewer: Viewer; onC
     }
   }, [cwd, key]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const lines = useMemo(() => (text ?? '').split('\n').slice(0, 4000), [text])
   const title = viewer.kind === 'file' ? viewer.file.path : `${viewer.commit.short} · ${viewer.commit.subject}`
   return (
     <div className="gdiff" onClick={(e) => e.stopPropagation()}>
@@ -427,25 +429,7 @@ function DiffViewer({ cwd, viewer, onClose }: { cwd: string; viewer: Viewer; onC
             <Loader2 size={13} className="spin" />
           </div>
         ) : (
-          <pre className="gdiff-pre">
-            {lines.map((l, i) => {
-              const cls =
-                l.startsWith('+++') || l.startsWith('---') || l.startsWith('diff --git') || l.startsWith('index ')
-                  ? 'meta'
-                  : l.startsWith('+')
-                    ? 'add'
-                    : l.startsWith('-')
-                      ? 'del'
-                      : l.startsWith('@@')
-                        ? 'hunk'
-                        : ''
-              return (
-                <div key={i} className={`gdl ${cls}`}>
-                  {l || ' '}
-                </div>
-              )
-            })}
-          </pre>
+          <DiffLines text={text} review={cwd} max={4000} {...(viewer.kind === 'file' ? { file: viewer.file.path } : { commit: viewer.commit.short })} />
         )}
       </div>
     </div>

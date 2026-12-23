@@ -9,7 +9,7 @@ import type { Charter } from '@shared/charter'
 import { charterMessage, coerceCharter } from '@shared/charter'
 import { excludedBy } from '@shared/mergeReview'
 import { commandLike, estimateOf, numstat, stampTask } from '@shared/live'
-import { agentById, TEAM_AGENTS, fleetPromptFor } from '@shared/agents'
+import { agentById, TEAM_AGENTS, fleetPromptFor, tuneArgs } from '@shared/agents'
 import { agentProfile, removeAgentProfile } from './agent-profile'
 import type { MainContext } from './context'
 import { dirs, readJson, writeJsonAtomic } from './paths'
@@ -30,7 +30,7 @@ import { observeCheck, outsideWork, runCheck, startLive, stopCheck, stopLive } f
 // step on each other or on the user's checkout. Messages are typed into a console when it goes idle.
 
 const fleetDir = path.join(dirs.root, 'fleet')
-const treesDir = path.join(dirs.root, 'worktrees')
+export const treesDir = path.join(dirs.root, 'worktrees')
 fs.mkdirSync(fleetDir, { recursive: true })
 fs.mkdirSync(treesDir, { recursive: true })
 
@@ -177,7 +177,7 @@ async function git(cwd: string, args: string[]): Promise<{ ok: boolean; out: str
   return { ok: r.code === 0, out: r.stdout.trim(), err: r.stderr.trim() }
 }
 
-const slugify = (t: string) =>
+export const slugify = (t: string) =>
   t
     .toLowerCase()
     .replace(/[^a-z0-9\s-]/g, ' ')
@@ -200,10 +200,22 @@ function linkHeavyDirs(projectPath: string, wt: string) {
     }
   }
 }
+/** Take those links out again, before a worktree is removed. False when one is still there. */
+export function unlinkHeavyDirs(wt: string): boolean {
+  for (const d of LINKED_DIRS) {
+    const p = path.join(wt, d)
+    try {
+      if (fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink()) fs.rmSync(p)
+    } catch {
+      return false
+    }
+  }
+  return true
+}
 /** Stage everything a member changed, dependency folders aside. */
 const addAll = async (cwd: string) => git(cwd, ['add', '-A', '--', '.', ...(await outsideWork(cwd))])
 
-async function createWorktree(repoCwd: string, projectPath: string, projectId: string, dirName: string, branch: string) {
+export async function createWorktree(repoCwd: string, projectPath: string, projectId: string, dirName: string, branch: string) {
   const dir = path.join(treesDir, assertProjectId(projectId), dirName)
   fs.mkdirSync(path.dirname(dir), { recursive: true })
   const r = await git(repoCwd, ['worktree', 'add', '-b', branch, dir, 'HEAD'])
@@ -392,6 +404,9 @@ export function fleetLaunch(req: PtySpawnRequest, loginEnvFor: Record<string, st
     env.FB_MCP_TOKEN = memberToken(m.id)
     const lead = m.leadId ? s.members[m.leadId] : undefined
     const args = ['--mcp-config', mcpFile(m.id), '--append-system-prompt', m.role === 'lead' ? leadPrompt(m) : workerPrompt(m, lead)]
+    // model and effort only: what a role may do is decided here, not in Settings
+    const tune = ctx.settings().teamTune?.[m.role]
+    args.push(...tuneArgs(agentById('claude')!, { model: tune?.model, effort: tune?.effort }))
     if (m.role === 'worker') args.push('--permission-mode', 'acceptEdits')
     if (m.role === 'reviewer') args.push('--disallowedTools', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit')
     // the fleet tools themselves never need a permission prompt
@@ -670,7 +685,7 @@ async function commitOf(cwd: string, branch: string): Promise<string | null> {
  * `-z`: git quotes a non-ASCII name otherwise, and a quoted name matches no exclusion.
  * `--no-renames`: a move touches the file it left.
  */
-async function wouldTouch(cwd: string, commit: string): Promise<{ ok: true; files: string[] } | { ok: false; error: string }> {
+export async function wouldTouch(cwd: string, commit: string): Promise<{ ok: true; files: string[] } | { ok: false; error: string }> {
   const d = await git(cwd, ['diff', '--name-only', '-z', '--no-renames', `HEAD...${commit}`])
   if (!d.ok) return { ok: false, error: (d.err || d.out).slice(0, 300) }
   return { ok: true, files: d.out.split('\0').filter(Boolean) }
@@ -1460,7 +1475,7 @@ export async function register(c: MainContext) {
     // what Merge would bring in: the card's commit, not whatever the Lead has committed since
     const head = s.ready!.head ?? 'HEAD'
     const base = lead.base ?? `${head}~1`
-    return (await git(lead.cwd, ['diff', '--stat', '-p', `${base}..${head}`])).out.slice(0, 400_000)
+    return (await git(lead.cwd, ['-c', 'core.quotepath=off', 'diff', '--stat', '-p', `${base}..${head}`])).out.slice(0, 400_000)
   })
   ipc.handle('fleet:mergeReady', (_e, projectId: string, head?: string) => mergeReady(projectId, typeof head === 'string' ? head : undefined))
   ipc.handle('fleet:revertMerge', (_e, projectId: string, commit: string) => revertMerge(projectId, String(commit)))
@@ -1531,7 +1546,7 @@ export function answerAsk(askId: string, answer: string, opts: { fromOptions?: b
 }
 
 /** What the user's checkout is in the middle of (a merge, a rebase…), if anything. */
-async function unfinishedOperation(cwd: string): Promise<string | null> {
+export async function unfinishedOperation(cwd: string): Promise<string | null> {
   const ops: [string, string][] = [
     ['MERGE_HEAD', 'a merge'],
     ['rebase-merge', 'a rebase'],

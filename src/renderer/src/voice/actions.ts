@@ -293,7 +293,8 @@ export const PANEL_ALIASES: Record<string, { name: string; drawer?: boolean }> =
   ci: { name: 'ci', drawer: true }, reviews: { name: 'ci', drawer: true }, checks: { name: 'ci', drawer: true },
   profiles: { name: 'accounts', drawer: true }, chat: { name: 'chat', drawer: true }, thread: { name: 'chat', drawer: true },
   journal: { name: 'journal', drawer: true }, log: { name: 'journal', drawer: true }, nightlog: { name: 'journal', drawer: true },
-  sweep: { name: 'sweep' }, morningsweep: { name: 'sweep' }
+  sweep: { name: 'sweep' }, morningsweep: { name: 'sweep' },
+  sessions: { name: 'sessions' }, conversations: { name: 'sessions' }
 }
 
 /** The panel a word names: an alias, or a panel's own name (panels/names.ts); null for no such panel. */

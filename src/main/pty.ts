@@ -1,7 +1,7 @@
 import * as pty from 'node-pty'
 import type { WebContents } from 'electron'
 import type { ConsoleStatus, PtyInfo, PtySpawnRequest, Settings } from '@shared/types'
-import { agentById } from '@shared/agents'
+import { agentById, tuneArgs } from '@shared/agents'
 import { loginEnv, shellPath, which } from './env'
 import { findCodexSession, newSessionId, sessionState, validSessionId } from './sessions'
 import { claudeHookArgs, hookEnv } from './hooks'
@@ -160,7 +160,11 @@ export class PtyManager {
         // this console's own conversation: resume it if the CLI saved it, else start it under its id
         const known = validSessionId(req.sessionId) ? req.sessionId : undefined
         const state = known ? sessionState(agent.id, known, env, req.cwd) : 'free'
-        if (req.resume && known && state === 'resumable') {
+        if (req.forkFrom && agent.session.fork) {
+          if (!validSessionId(req.forkFrom) || sessionState(agent.id, req.forkFrom, env, req.cwd) !== 'resumable') throw new Error('The conversation to fork is no longer there.')
+          sessionId = newSessionId()
+          args.push(...agent.session.fork(req.forkFrom, sessionId))
+        } else if (req.resume && known && state === 'resumable') {
           sessionId = known
           args.push(...agent.session.resume(known))
         } else if (req.resume && !known && agent.resumeArgs) {
@@ -181,6 +185,10 @@ export class PtyManager {
       autoApproves = !!yolo
       if (yolo) args.push(...agent.yoloArgs!)
       else if (req.acceptEdits && agent.editsArgs && !isTeamConsole(req.id)) args.push(...agent.editsArgs)
+      const mode = yolo || req.acceptEdits || isTeamConsole(req.id) ? undefined : req.mode
+      args.push(...tuneArgs(agent, { model: req.model, effort: req.effort, mode }))
+      // auto mode answers its own prompts too, so whatever must not feed such a console counts it
+      if (mode === 'auto' && agent.tune) autoApproves = true
       if (agent.id === 'claude') args.push(...claudeHookArgs(req.id))
       // team consoles: MCP connection to the fleet, role prompt and role permissions
       const fleet = fleetLaunch(req, env)
@@ -509,10 +517,7 @@ export class PtyManager {
     if (s.agentId === 'freebuff') return Date.now() - s.startedAt > 6000 && !s.screen.busy && freebuffInputReady(s.screen.view()) && !detectPrompt(s.screen.view())
     if (s.tracker.status !== 'idle') return false
     if (s.agentId === 'antigravity' && (s.screen.busy || !antigravityInputReady(s.screen.view()))) return false
-    const quiet = Date.now() - s.tracker.lastOutput
-    // wait for the screen to settle: input typed mid-redraw right after startup can get stuck
-    if (s.tracker.hooked) return s.tracker.ready && quiet > 1200
-    return Date.now() - s.startedAt > 6000 && quiet > 2000
+    return s.tracker.settled(Date.now())
   }
 
   status(id: string): ConsoleStatus | null {

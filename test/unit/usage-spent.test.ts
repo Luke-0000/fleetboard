@@ -44,3 +44,8 @@ test('a worktree path over 200 characters is found under its shortened folder, o
   assert.equal(r[long]?.total, 500)
   assert.equal(r[twin], null)
 })
+
+test('a conversation’s spend is all its logs, subagents included, each message once', async () => {
+  const { spentBy } = await import('../../src/main/usage')
+  assert.deepEqual(await spentBy([session, 'nobody']), { [session]: 12_000 })
+})

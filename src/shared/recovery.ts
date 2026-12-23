@@ -37,6 +37,10 @@ export function portableBoard(value: unknown, target: Project): Project {
         delete n.data.profileId
         delete n.data.command
         delete n.data.extraArgs
+        delete n.data.mode
+        delete n.data.forkFrom
+        delete n.data.soloBranch
+        delete n.data.limit
         n.data.cwd = target.path
       }
     }

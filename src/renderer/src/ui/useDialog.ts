@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 const dialogs: HTMLElement[] = []
 const candidates = 'button, a[href], input, textarea, select, [tabindex]:not([tabindex="-1"])'
@@ -7,15 +7,17 @@ const candidates = 'button, a[href], input, textarea, select, [tabindex]:not([ta
 export function useDialog(close: () => void) {
   const ref = useRef<HTMLDivElement>(null)
   const closeRef = useRef(close)
+  // before it opened: by the time the effect runs, a field with autoFocus has the focus
+  const [invoker] = useState(() => document.activeElement)
   useEffect(() => { closeRef.current = close }, [close])
   useEffect(() => {
     const el = ref.current
     if (!el) return
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const previous = invoker instanceof HTMLElement ? invoker : null
     dialogs.push(el)
     const controls = () => Array.from(el.querySelectorAll<HTMLElement>(candidates)).filter((x) => !x.matches(':disabled') && !x.closest('[inert]') && x.getClientRects().length > 0)
     const focus = () => (controls()[0] ?? el).focus()
-    focus()
+    if (!el.contains(document.activeElement)) focus()
     const key = (e: KeyboardEvent) => {
       if (dialogs.at(-1) !== el) return
       if (e.key === 'Escape') {
@@ -42,6 +44,6 @@ export function useDialog(close: () => void) {
       document.removeEventListener('focusin', contain)
       if (previous?.isConnected) previous.focus()
     }
-  }, [])
+  }, [invoker])
   return ref
 }

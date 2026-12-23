@@ -63,14 +63,14 @@ interface HelmState {
   /** Helm is reading the board / waiting for the CLI */
   thinking: boolean
   /** text the command bar should take back ("Edit"); n bumps on every request */
-  draft: { text: string; n: number } | null
+  draft: { text: string; n: number; team?: boolean } | null
 }
 
 export const useHelm = create<HelmState>(() => ({ card: null, thinking: false, draft: null }))
 
 export const dismissHelm = () => useHelm.setState({ card: null })
 
-export const HELM_PANELS = ['ci', 'missionMap', 'loops', 'memory', 'knowledge', 'documents', 'diagrams', 'code', 'markdown', 'usage', 'settings', 'sweep', 'presets', 'git', 'chat', 'orchestrator', 'accounts', 'skills', 'journal']
+export const HELM_PANELS = ['ci', 'missionMap', 'loops', 'memory', 'knowledge', 'documents', 'diagrams', 'code', 'markdown', 'usage', 'settings', 'sweep', 'presets', 'git', 'chat', 'orchestrator', 'accounts', 'skills', 'journal', 'sessions']
 
 /** Read-only playbooks Helm may start without a click. */
 // only what starts no agents: the PR review and database playbooks are review-only in what they ask
@@ -449,6 +449,6 @@ export function editHelmOption(i: number | null = primaryIndex()) {
   if (o?.kind === 'team' && o.goal) text = o.goal
   else if (o?.kind === 'send' && o.text) text = `${o.targets!.map((t) => '@' + t.replace(/\s+/g, '')).join(' ')} ${o.text}`
   dismissHelm()
-  useHelm.setState((s) => ({ draft: { text, n: (s.draft?.n ?? 0) + 1 } }))
+  useHelm.setState((s) => ({ draft: { text, team: true, n: (s.draft?.n ?? 0) + 1 } }))
 }
 

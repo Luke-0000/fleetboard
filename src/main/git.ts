@@ -271,7 +271,7 @@ async function diff(cwd: string, file: string, opts: { untracked?: boolean; stag
 async function show(cwd: string, hash: string): Promise<GitResult<{ diff: string }>> {
   if (!validCwd(cwd)) return fail('Folder not found')
   if (!/^([0-9a-f]{4,64}|HEAD(~\d+)?)$/i.test(hash)) return fail('Bad commit id')
-  const r = await git(cwd, ['show', '--no-color', '--stat', '--patch', '--format=%h %s%n%an · %ar%n', hash])
+  const r = await git(cwd, ['-c', 'core.quotepath=off', 'show', '--no-color', '--stat', '--patch', '--format=%h %s%n%an · %ar%n', hash])
   if (r.code !== 0) return fail(cleanErr(r))
   return { ok: true, diff: r.stdout.length > MAX_DIFF ? r.stdout.slice(0, MAX_DIFF) : r.stdout }
 }

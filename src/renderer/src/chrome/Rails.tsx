@@ -7,6 +7,7 @@ import {
   Calendar,
   CheckCheck,
   CheckSquare,
+  CircleHelp,
   Eraser,
   FileText,
   FolderTree,
@@ -192,6 +193,7 @@ export function RightRail() {
       <RailButton icon={Workflow} title="Diagram studio" onClick={() => open('diagrams')} />
       <RailButton icon={BookOpen} title="Markdown vault" onClick={() => open('markdown')} />
       <RailButton icon={Repeat} title="Loops" onClick={() => open('loops')} />
+      <RailButton icon={CircleHelp} title="Coming from Claude Code, and shortcuts (?)" onClick={() => open('help')} />
     </div>
   )
 }

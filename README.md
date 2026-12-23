@@ -33,7 +33,7 @@ npm run test:e2e   # the built app driven end to end under Xvfb, with a scripted
 FB_E2E_HEADLESS=1 npm run bench # opt-in 20/50-terminal responsiveness benchmark
 npm run test:linux # on Windows: the Linux unit + e2e suites in a container (needs Docker)
 #   npm run test:linux -- unit    the quick half
-#   29 of the 31 e2e files and 8 unit files never run on Windows; this is that ground, before CI sees it
+#   29 of the 32 e2e files and 8 unit files never run on Windows; this is that ground, before CI sees it
 # by hand, with the real CLIs (see docs/ARCHITECTURE.md, Testing):
 #   FLEETBOARD_REAL_CLAUDE_CONFIG=~/.claude   test/e2e/real/{team,console,sessions,handoff}.test.ts
 #   FLEETBOARD_REAL_CODEX=$(which codex)      test/e2e/real/codex-*.test.ts   (local mock model, no account)
@@ -77,9 +77,19 @@ The installer is built with Electron's fuses set (`electron-builder.yml`): it ca
 - Account profiles: `~/.fleetboard/profiles/<id>/`
 - Nothing is uploaded. The only network traffic comes from the agent CLIs you run, one-time model downloads from Hugging Face (speech and voice), and whatever you open in a web tile.
 
+## Coming from Claude Code
+
+Open the folder you would run `claude` in, type what you want in the bar and press Enter: a console starts on it, and what you type next goes to that same conversation. Each console is the real Claude Code, with your own settings, `CLAUDE.md`, skills, hooks and MCP servers.
+
+- **The bar** shows who it talks to: the selected console, or *New Claude Code* when none is. Click the tag (or <kbd>Shift</kbd>+<kbd>Tab</kbd>) to switch it to **Team**. Speech always goes to Oracle.
+- **Slash commands** work in the bar. `/new`, `/resume`, `/diff`, `/usage`, `/memory`, `/skills`, `/login`, `/config` and `/help` open what the board has for it; any other, such as `/model` or `/compact`, goes to the selected console.
+- **An empty board** offers a new conversation, the last one you had in that folder, or any other.
+- **Terminals** copy and paste as usual: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> / <kbd>V</kbd>, and on Windows <kbd>Ctrl</kbd>+<kbd>C</kbd> with text selected and <kbd>Ctrl</kbd>+<kbd>V</kbd>. A picture pasted into Claude Code is attached, and a file dropped on a console types its path.
+- **`?`** on the board, or in the empty bar, shows where everything you know is.
+
 ## Teams: give it a goal, not a task list
 
-Type (or say) what you want in the command bar, for example *"add a Split PDF command with tests"*. An empty board offers up to three goals read from the repo itself (the next unchecked item in PLAN.md, a TODO left in the code, a missing README or tests); a click puts one in the bar and Enter is still yours. Anything that isn't a board command goes to a **Lead**, created automatically:
+Switch the bar to **Team** (or say it) and type what you want, for example *"add a Split PDF command with tests"*. An empty board offers up to three goals read from the repo itself (the next unchecked item in PLAN.md, a TODO left in the code, a missing README or tests); a click puts one in the bar, for one Claude or a team, and Enter is still yours. Anything that isn't a board command goes to a **Lead**, created automatically:
 
 1. The Lead reads the repo and puts a **plan** on the board.
 2. It starts **workers**, one per task, each in its own git worktree with files only it owns, and briefs them.
@@ -99,6 +109,19 @@ Your own uncommitted work is never touched: the team works from your last commit
 
 Under the hood each team console is connected to a local MCP server (`fleet_plan`, `fleet_update_task`, `fleet_spawn_worker`, `fleet_spawn_reviewer`, `fleet_send`, `fleet_wait`, `fleet_merge`, `fleet_dismiss`, `fleet_status`, `fleet_ask_user`, `fleet_finish`, `fleet_report`), so it works with Claude Code, Codex and any CLI that speaks MCP.
 
+## Working with single agents
+
+- **Sessions** (in the chip row): every Claude Code, Codex and Gemini CLI conversation on this computer, whether the desktop app, a terminal, an editor or this board started it. Search what was said, then **Resume** it on the board or **Fork** it: a copy that leaves the original as it is. Fork a conversation that is still open in another app, since the two would not see each other's turns. A running console has a Fork button too. Gemini CLI has no fork, and resumes a conversation only in the folder it was had in.
+- **New console** sets Claude Code's model, effort and permissions (Ask, Accept edits, Plan, Auto, Skip all prompts) for that console.
+- **Own worktree** gives a console a copy of your last commit on its own `solo/…` branch, under `~/.fleetboard/worktrees/`. Closing the console keeps it. When the project is next opened, a worktree no console uses is removed only if it holds nothing: no edits, no new or ignored files (dependency folders aside), no unmerged commits.
+- **Finish** (the merge button on such a console) shows what the branch did, commits what is not committed yet, then merges it into the branch you are on or opens a draft pull request. After a merge it closes the console and removes the worktree, unless you switch that off.
+- **Review its changes** on a console opens Source control on its folder. Click **+** beside a line of a diff to comment, then send all the comments to an agent as one message. The same works on a commit, and on a team's changes, where they go to the Lead.
+- **Token limit** pauses a console once it has used that many tokens (cache reads included); Resume gives it as many again. It is read from the CLI's log every 20 seconds, so one long reply can run past it.
+- **In its own window**: a console, or all the consoles of a workspace, for a second monitor. **Bring back** (or closing the window) puts it back on the board.
+- **Settings → Planning and teams** sets a model and effort per team role, for members that run Claude Code.
+- <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd> goes to any console, workspace, panel, file or conversation by name.
+- Each Claude Code console shows how many tokens its last reply had in context. It is a count, not a percentage: the log does not say how big the window is.
+
 ## The Inbox on your phone
 
 Agents wait while you're away from the desk. **Settings → Phone Inbox** serves the Inbox to your phone: approvals with the same buttons as on the board, the Lead's questions, the Ready card (Merge asks first), and a read-only view of each console. Scan the QR code to open it.
@@ -109,7 +132,7 @@ Agents wait while you're away from the desk. **Settings → Phone Inbox** serves
 
 ## Oracle and playbooks
 
-**Oracle** (the sparkles toggle in the command bar, on by default) reads the whole board: every console's recent output, the team's plan, kanban cards, checklists, notes, git state. Ask it anything ("what is everyone doing?", "who needs me?") or say what you want done, and it answers or offers 1–3 one-click routes: a playbook with its inputs filled in, a goal for the Lead, a message to the agent already working on it, board actions, or a panel. Enter on an empty bar takes the first route. Instant board commands (zoom, pause, spawn…) and `@name` messages still go straight through.
+**Oracle** (the sparkles toggle in the command bar, on by default) reads the whole board: every console's recent output, the team's plan, kanban cards, checklists, notes, git state. Ask it anything ("what is everyone doing?", "who needs me?") or say what you want done, and it answers or offers 1–3 one-click routes: a playbook with its inputs filled in, a goal for the Lead, a message to the agent already working on it, board actions, or a panel. Enter on an empty bar takes the first route. Instant board commands (zoom, pause, spawn…) and `@name` messages still go straight through. Typed text reaches Oracle when the bar is on **Team**.
 
 **Playbooks** (Presets → Playbooks) are work you do regularly, as one-click cards. Each starts its own Lead with a proven brief:
 
