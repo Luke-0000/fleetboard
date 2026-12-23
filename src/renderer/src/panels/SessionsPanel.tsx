@@ -3,7 +3,8 @@ import { GitFork, History, RotateCcw } from 'lucide-react'
 import type { SessionSummary } from '@shared/types'
 import { errorText, request } from '../lib/api'
 import { allConsoles, useApp } from '../state/store'
-import { spawnConsoles } from '../engine/consoles'
+import { agentLabel, showConsole, spawnConsoles } from '../engine/consoles'
+import { agentById } from '@shared/agents'
 import { isInside } from '../workbench/paths'
 import { Modal, Seg } from '../ui/Modal'
 
@@ -18,11 +19,11 @@ const ago = (t: number) => {
   return new Date(t).toLocaleDateString()
 }
 
-/** Every Claude Code conversation on this computer, whichever app started it: find one, then resume it or fork it here. */
-export default function SessionsPanel() {
+/** Every Claude Code, Codex and Gemini CLI conversation on this computer, whichever app started it: find one, then resume it or fork it here. */
+export default function SessionsPanel({ only, find }: { only?: string; find?: string }) {
   const project = useApp((s) => s.project)
-  const [query, setQuery] = useState('')
-  const [scope, setScope] = useState<'project' | 'all'>(project ? 'project' : 'all')
+  const [query, setQuery] = useState(find ?? '')
+  const [scope, setScope] = useState<'project' | 'all'>(project && !only ? 'project' : 'all')
   const [list, setList] = useState<SessionSummary[] | null>(null)
   const [error, setError] = useState('')
   const q = query.trim()
@@ -48,13 +49,13 @@ export default function SessionsPanel() {
 
   const mine = (s: SessionSummary) =>
     !!project && (isInside(project.path, s.cwd) || s.cwd.includes(`/worktrees/${project.id}/`))
-  const shown = (list ?? []).filter((s) => scope === 'all' || mine(s)).slice(0, 200)
+  const shown = (list ?? []).filter((s) => (only && !q ? s.id === only : scope === 'all' || mine(s))).slice(0, 200)
 
   const open = (s: SessionSummary, fork: boolean) => {
     if (!project) return
     const app = useApp.getState()
     const [id] = spawnConsoles({
-      agentId: 'claude',
+      agentId: s.agentId,
       profileId: s.profileId,
       places: [{ cwd: s.exists ? s.cwd : project.path }],
       ...(fork ? { forkFrom: s.id } : { sessionId: s.id })
@@ -67,7 +68,7 @@ export default function SessionsPanel() {
   return (
     <Modal
       title="Sessions"
-      sub="Claude Code conversations on this computer, from the desktop app, a terminal, an editor or this board."
+      sub="Claude Code, Codex and Gemini CLI conversations on this computer, whichever app started them."
       icon={<History size={17} />}
       width={760}
       height="78vh"
@@ -91,40 +92,40 @@ export default function SessionsPanel() {
       <div className="settings-rows">
         {shown.map((s) => {
           const here = allConsoles().find((c) => c.data.sessionId === s.id)
+          const forks = !!agentById(s.agentId)?.session?.fork
+          // Gemini CLI looks for a conversation only in the folder it was had in
+          const lost = s.agentId === 'gemini' && !s.exists
           const active = !here && Date.now() - s.at < ACTIVE_MS
           return (
-            <div className="settings-row" key={`${s.profileId ?? ''}${s.id}`} data-session={s.id}>
+            <div className="settings-row" key={`${s.agentId}${s.profileId ?? ''}${s.id}`} data-session={s.id}>
               <div className="grow" style={{ minWidth: 0 }}>
                 <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={s.title}>
                   {s.title}
                 </div>
                 {s.snippet && <div className="small" style={{ overflowWrap: 'anywhere' }}>{s.snippet}</div>}
                 <div className="muted small" title={s.cwd} style={{ overflowWrap: 'anywhere' }}>
-                  {[ago(s.at), s.cwd + (s.exists ? '' : ' (gone)'), s.branch].filter(Boolean).join(' · ')}
+                  {[agentLabel(s.agentId), ago(s.at), s.cwd + (s.exists ? '' : ' (gone)'), s.branch].filter(Boolean).join(' · ')}
                 </div>
-                {active && <div className="small" style={{ color: 'var(--warn)' }}>Active moments ago. If it is open in another app, fork it: the two would not see each other’s turns.</div>}
+                {active && <div className="small" style={{ color: 'var(--warn)' }}>Active moments ago. {forks ? 'If it is open in another app, fork it: the two would not see each other’s turns.' : 'Close it in the other app first, if it is open there: the two would not see each other’s turns.'}</div>}
               </div>
               {here ? (
                 <button
                   className="btn sm"
                   onClick={() => {
-                    const app = useApp.getState()
-                    const ws = app.project?.workspaces.find((w) => w.nodes.some((n) => n.id === here.id))
-                    if (ws) app.switchWorkspace(ws.id)
-                    app.closePanel()
-                    setTimeout(() => useApp.getState().focusItem(here.id), 60)
+                    useApp.getState().closePanel()
+                    showConsole(here.id)
                   }}
                 >
                   Show
                 </button>
               ) : (
-                <button className={`btn sm ${active ? '' : 'primary'}`} disabled={!project} onClick={() => open(s, false)}>
+                <button className={`btn sm ${active ? '' : 'primary'}`} disabled={!project || lost} title={lost ? 'Its folder is gone, and Gemini CLI resumes a conversation only there' : undefined} onClick={() => open(s, false)}>
                   <RotateCcw size={12} /> Resume
                 </button>
               )}
-              <button className={`btn sm ${active ? 'primary' : ''}`} disabled={!project} title="Continue a copy; the original stays as it is" onClick={() => open(s, true)}>
+              {forks && <button className={`btn sm ${active ? 'primary' : ''}`} disabled={!project} title="Continue a copy; the original stays as it is" onClick={() => open(s, true)}>
                 <GitFork size={12} /> Fork
-              </button>
+              </button>}
             </div>
           )
         })}

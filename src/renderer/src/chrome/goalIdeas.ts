@@ -3,7 +3,6 @@ import { create } from 'zustand'
 import type { GoalIdea } from '@shared/types'
 import { invoke } from '../lib/api'
 import { useApp } from '../state/store'
-import { useHelm } from '../voice/helm/helm'
 
 // The open board's first goals (main/starter.ts), for the empty board and the "Try …" hint. Read
 // once per project per run: they come from files that do not change while you look at an empty board.
@@ -26,5 +25,3 @@ export function useGoalIdeas(): GoalIdea[] {
   return ideas ?? NONE
 }
 
-/** Put a goal in the command bar, ready to send or change: Enter is still the user's. */
-export const offerGoal = (text: string) => useHelm.setState((s) => ({ draft: { text, n: (s.draft?.n ?? 0) + 1 } }))

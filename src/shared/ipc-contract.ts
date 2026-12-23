@@ -1,5 +1,5 @@
 import type { FleetReady } from './fleet'
-import type { SessionContext, SessionSummary, Project, Settings, PtySpawnRequest, PtyInfo, CliRunRequest, AgentAvailability, FileStat, TreeEntry, WriteResult } from './types'
+import type { SessionContext, SessionSummary, SoloPreview, Project, Settings, PtySpawnRequest, PtyInfo, CliRunRequest, AgentAvailability, FileStat, TreeEntry, WriteResult } from './types'
 import type { PromptAnswer, AnswerResult, Prompt } from './prompt'
 import type { BoardPreview, SnapshotInfo } from './recovery'
 
@@ -42,6 +42,11 @@ export interface IpcContract {
   'pty:answerByRule': { args: [id: string, answer: PromptAnswer, command: string, who: string, fingerprint: string]; result: AnswerResult }
   'solo:create': { args: [projectPath: string, projectId: string, name: string]; result: { cwd: string; branch: string } }
   'solo:sweep': { args: [projectPath: string, projectId: string, inUse: string[]]; result: number }
+  'solo:preview': { args: [projectPath: string, projectId: string, cwd: string]; result: SoloPreview }
+  'solo:merge': { args: [projectPath: string, projectId: string, cwd: string, head: string, into: string]; result: { into: string } }
+  'solo:pr': { args: [projectPath: string, projectId: string, cwd: string, head: string, into: string, title: string, body: string]; result: { url: string } }
+  'solo:remove': { args: [projectPath: string, projectId: string, cwd: string]; result: boolean }
+  'usage:sessions': { args: [sessionIds: string[]]; result: Record<string, number> }
   'sessions:list': { args: []; result: SessionSummary[] }
   'sessions:search': { args: [query: string]; result: SessionSummary[] }
   'sessions:context': { args: [id: string, profileId?: string]; result: SessionContext | null }

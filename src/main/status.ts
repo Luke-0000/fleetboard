@@ -34,6 +34,8 @@ const HINTS: [string, RegExp][] = [
   ['navigate', /(↑\/↓|↑↓|arrow keys|up\/down)( keys)? to (navigate|select|move|choose)/i],
   ['do-you-want', /\bdo you want to (proceed|make this edit|make these edits|create|run|allow|overwrite|delete|continue|apply|use|fetch|write|edit)\b/i],
   ['would-you-like', /\bwould you like to (proceed|run|allow|continue|apply|make|create|overwrite)\b/i],
+  // Claude Code's sign-in, waiting for the browser: a message typed now would be taken as the code
+  ['sign-in-code', /\bpaste code here\b/i],
   ['trust-folder', /\btrust (this folder|the files in this folder|this (project|workspace|directory))\b/i],
   ['allow-question', /^.*\b(allow|approve|deny|permit)\b[^\n]*\?\s*$/im],
   ['requires-approval', /\brequires? (your )?(approval|permission|confirmation)\b/i]
@@ -419,6 +421,18 @@ export class StatusTracker {
     if (event === 'SessionStart' || event === 'UserPromptSubmit' || event === 'Stop') this.ready = true
     const s = hookStatus(event, payload)
     if (s) this.hook = { status: s, at: now }
+  }
+
+  /**
+   * Past its startup screens, with the screen at rest: input typed mid-redraw right after startup can
+   * get stuck. Claude Code says so through a hook; if none ever comes (hooks are turned off by a
+   * setting or a policy), it counts as started when it stops counting as starting.
+   */
+  settled(now: number): boolean {
+    const age = now - this.startedAt
+    const quiet = now - this.lastOutput
+    if (this.hooked && (this.ready || this.sawHook)) return this.ready && quiet > 1200
+    return age > (this.hooked ? STARTING_MAX_MS : 6000) && quiet > 2000
   }
 
   /** Output that shows the CLI busy: several chunks spread over time, all after `since`. */

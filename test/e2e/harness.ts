@@ -240,6 +240,12 @@ export class App {
         if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
         return r.result.value as T
       },
+      /** typed by the browser, as keys are, then Enter */
+      type: async (text: string) => {
+        await cdp.send('Input.insertText', { text })
+        for (const type of ['keyDown', 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) })
+      },
+      shot: async (file: string) => fs.writeFileSync(file, Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64')),
       close: () => cdp.close()
     }
   }
@@ -432,6 +438,15 @@ export class App {
       { selector, text }
     )
     if (!ok) throw new Error(`nothing to click: ${selector}${text ? ` "${text}"` : ''}`)
+  }
+
+  /** Press, move and release the mouse, as a person dragging does. */
+  async drag(from: { x: number; y: number }, to: { x: number; y: number }) {
+    const at = (type: string, p: { x: number; y: number }, buttons: number) => this.cdp.send('Input.dispatchMouseEvent', { type, ...p, button: 'left', buttons, clickCount: 1 })
+    await at('mouseMoved', from, 0)
+    await at('mousePressed', from, 1)
+    for (const k of [0.3, 0.7, 1]) await at('mouseMoved', { x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k }, 1)
+    await at('mouseReleased', to, 0)
   }
 
   texts(selector: string) {

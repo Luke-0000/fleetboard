@@ -1,5 +1,5 @@
 import { LayoutGrid, Lightbulb, Map as MapIcon, Minus, Plus, Scan } from 'lucide-react'
-import { useHelm } from '../voice/helm/helm'
+import { draftInBar } from '../voice/bar'
 import { zoomToSelection } from '../board/Board'
 import { useApp, activeWs } from '../state/store'
 import { consoleNodes, pauseAll, resumeAll, spawnConsoles } from '../engine/consoles'
@@ -9,7 +9,7 @@ import { CiBadge } from './CiBadge'
 import { InboxTray } from '../fleet/InboxTray'
 import { clearFinished, finishedConsoles, tidyBoard } from '../board/tidy'
 import { AmbientLine } from '../fleet/AmbientLine'
-import { offerGoal, useGoalIdeas } from './goalIdeas'
+import { useGoalIdeas } from './goalIdeas'
 import { useInbox } from '../fleet/inboxModel'
 
 /** Group the selected consoles into a new team (or open the composer when nothing is selected). */
@@ -36,32 +36,28 @@ export function BottomBar() {
   // statuses and the board live; the bar re-renders only when the count changes
   const finished = useApp(() => finishedConsoles().length)
   const idea = useGoalIdeas()[0]
+  const picked = useApp((s) => consoleNodes().some((n) => s.selection.includes(n.id)))
+  const running = useApp((s) => consoleNodes().some((n) => s.live[n.id] && s.statuses[n.id] !== 'paused'))
+  const paused = useApp((s) => consoleNodes().some((n) => s.statuses[n.id] === 'paused'))
   return (
     <div className={`bottombar ${tray ? 'with-tray' : ''}`}>
       {!hint && !tray && (
         <div className="try-hint">
           Try{' '}
-          <button className="try-idea" title="Put it in the bar" onClick={() => offerGoal(idea?.text ?? 'add tests for the parser')}>
+          <button className="try-idea" title="Put it in the bar" onClick={() => draftInBar(idea?.text ?? 'add tests for the parser')}>
             "{idea?.text ?? 'add tests for the parser'}"
           </button>{' '}
-          · your team plans it
+          · or press <span className="kbd">?</span> for what you know from Claude Code
           <button className="ws-x" onClick={() => app.setProjectExtra('hintDismissed', true)}>
             ×
           </button>
         </div>
       )}
       <div className="chip-row" style={tray ? { display: 'none' } : undefined}>
-        <button
-          className="chip"
-          title="A panel of three agents brainstorms a topic; Oracle ranks the ideas"
-          onClick={() => useHelm.setState((s) => ({ draft: { text: 'brainstorm ', n: (s.draft?.n ?? 0) + 1 } }))}
-        >
-          <Lightbulb size={12} /> Brainstorm
-        </button>
         <button className="chip" onClick={() => app.openPanel('spawn')}>
           New console
         </button>
-        <button className="chip" title="Find any Claude Code conversation on this computer, and resume or fork it here" onClick={() => app.openPanel('sessions')}>
+        <button className="chip" title="Find any Claude Code, Codex or Gemini CLI conversation on this computer, and resume it here" onClick={() => app.openPanel('sessions')}>
           Sessions
         </button>
         <button
@@ -71,20 +67,31 @@ export function BottomBar() {
             if (ids.length) setTimeout(() => useApp.getState().fitAll(), 50)
           }}
         >
-          Spawn 4
+          Start 4
         </button>
-        <button className="chip" onClick={groupSelection}>
-          Group
+        <button className="chip" title={picked ? 'Make the selected consoles a group' : 'Pick up to 12 consoles and what each is for'} onClick={groupSelection}>
+          {picked ? 'Group' : 'New team'}
+        </button>
+        <button
+          className="chip"
+          title="A panel of three agents brainstorms a topic; Oracle ranks the ideas"
+          onClick={() => draftInBar('brainstorm ', true)}
+        >
+          <Lightbulb size={12} /> Brainstorm
         </button>
         <button className="chip" onClick={() => app.openPanel('presets')}>
           Presets
         </button>
-        <button className="chip" onClick={() => pauseAll()} disabled={!consoleNodes().length}>
-          Pause all
-        </button>
-        <button className="chip" onClick={() => resumeAll()}>
-          Resume all
-        </button>
+        {running && (
+          <button className="chip" onClick={() => pauseAll()}>
+            Pause all
+          </button>
+        )}
+        {paused && (
+          <button className="chip" title="Let the paused consoles go on" onClick={() => resumeAll()}>
+            Unpause all
+          </button>
+        )}
         <button className="chip" onClick={() => app.openPanel('memory')}>
           Memory
         </button>

@@ -2,20 +2,49 @@ import { useEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
-import { Copy, FileDiff, GitFork, Pause, Play, RotateCcw } from 'lucide-react'
+import { AppWindow, Copy, FileDiff, Gauge, GitFork, GitMerge, Pause, Play, RotateCcw } from 'lucide-react'
 import type { ConsoleData, SessionContext } from '@shared/types'
 import { agentById } from '@shared/agents'
-import { request, errorText, invoke } from '../lib/api'
+import { request, errorText, invoke, IS_WIN } from '../lib/api'
 import { useApp } from '../state/store'
 import { agentColor, agentLabel, onConsoleData, spawnConsoles, startConsole } from '../engine/consoles'
 import type { NodeProps } from './types'
 import { useFleet } from '../engine/fleet'
 import { useActivity } from '../engine/activity'
+import { popIn, popOut, popoutOf, usePopouts, windows } from '../engine/popouts'
 import { diffLabel } from '@shared/live'
 import { currentTerminalTheme } from '../ui/theme'
 import { STATUS_TEXT } from '../orchestration/fleet'
+import { newLimit, parseTokens } from '@shared/limit'
+import { countsTokens } from '../continuity/usageStore'
+import { fmtTokens } from '../continuity/format'
 
-export default function ConsoleNode({ node }: NodeProps<ConsoleData>) {
+type Props = Pick<NodeProps<ConsoleData>, 'node'>
+
+/** The console on the board, or a note of which window it is in: one terminal at a time, or the two would fight over its size. */
+export default function ConsoleNode({ node }: Props) {
+  const out = usePopouts((s) => popoutOf(s.open, node.id))
+  if (!out) return <ConsoleTerminal node={node} />
+  return (
+    <div className="console-body">
+      <div className="console-overlay">
+        <div className="console-ask">
+          <div>Open in its own window.</div>
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <button className="btn sm" onClick={() => popIn(out)}>
+              Bring back
+            </button>
+            <button className="btn sm primary" onClick={() => windows.get(out)?.focus()}>
+              Show it
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function ConsoleTerminal({ node }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
@@ -57,8 +86,32 @@ export default function ConsoleNode({ node }: NodeProps<ConsoleData>) {
         window.fb.send('pty:write', node.id, '\x1b\r')
         return false
       }
+      const key = e.ctrlKey && !e.altKey && !e.metaKey ? e.key.toLowerCase() : ''
+      // Copy and paste as in the terminals people come from: Ctrl+Shift+C / V, and on Windows Ctrl+C
+      // with text selected and Ctrl+V. Anything else, Ctrl+C with nothing selected included, is the CLI's.
+      if (key === 'c' && (e.shiftKey || (IS_WIN && term.hasSelection()))) {
+        if (e.type === 'keydown' && term.hasSelection()) {
+          // the clipboard of the window it is in: the board's refuses while another window has the focus
+          void term.element?.ownerDocument.defaultView?.navigator.clipboard.writeText(term.getSelection()).catch(() => useApp.getState().toast('Could not copy.', 'warn'))
+          term.clearSelection()
+        }
+        e.preventDefault()
+        return false
+      }
+      // left to the browser, which pastes: xterm would send ^V
+      if (key === 'v' && (e.shiftKey || IS_WIN)) return false
       return true
     })
+    // a picture has no text to paste: Claude Code reads it off the clipboard itself, on its own key
+    const onPaste = (e: ClipboardEvent) => {
+      const d = e.clipboardData
+      if (node.data.agentId !== 'claude' || !d || d.getData('text/plain') || ![...d.items].some((i) => i.type.startsWith('image/'))) return
+      e.preventDefault()
+      e.stopPropagation()
+      window.fb.send('pty:write', node.id, IS_WIN ? '\x1bv' : '\x16')
+    }
+    const box = host.current!
+    box.addEventListener('paste', onPaste, true)
     const offInput = term.onData((d) => window.fb.send('pty:write', node.id, d))
     const offResize = term.onResize(({ cols, rows }) => window.fb.send('pty:resize', node.id, cols, rows))
     // Output that arrives while the buffer is being fetched is held, not written ahead of it: written
@@ -93,7 +146,9 @@ export default function ConsoleNode({ node }: NodeProps<ConsoleData>) {
       else launch(false)
     })()
 
-    const ro = new ResizeObserver(() => {
+    // the window the terminal is in, which may not be this one: an observer reports with its own window's frames
+    const view = host.current!.ownerDocument.defaultView as (Window & typeof globalThis) | null
+    const ro = new (view ?? window).ResizeObserver(() => {
       try {
         fit.fit()
       } catch {
@@ -103,6 +158,7 @@ export default function ConsoleNode({ node }: NodeProps<ConsoleData>) {
     ro.observe(host.current!)
     return () => {
       cancelled = true
+      box.removeEventListener('paste', onPaste, true)
       ro.disconnect()
       offInput.dispose()
       offResize.dispose()
@@ -204,7 +260,7 @@ export default function ConsoleNode({ node }: NodeProps<ConsoleData>) {
   )
 }
 
-export function ConsoleHeader({ node }: NodeProps<ConsoleData>) {
+export function ConsoleHeader({ node }: Props) {
   const status = useApp((s) => s.statuses[node.id]) ?? (useApp.getState().live[node.id] ? 'idle' : 'exited')
   const [editing, setEditing] = useState(false)
   // what it is doing, while it works: a CLI whose output does not say keeps the plain status
@@ -246,6 +302,7 @@ export function ConsoleHeader({ node }: NodeProps<ConsoleData>) {
       )}
       <span className="spacer" />
       <ContextMeter node={node} status={status} />
+      <LimitPill node={node} />
       <span className="status-pill" title={doing}>
         <span className="status-dot" />
         {doing ? <span className="status-doing">{doing}</span> : STATUS_TEXT[status]}
@@ -278,6 +335,48 @@ function ContextMeter({ node, status }: { node: NodeProps<ConsoleData>['node']; 
   )
 }
 
+/** What it has used of its token limit; click to set, change or clear one. */
+function LimitPill({ node }: Props) {
+  const [editing, setEditing] = useState(false)
+  const { agentId, limit, command } = node.data
+  if (!countsTokens(agentId) || command) return null
+  if (editing) {
+    const shown = limit ? fmtTokens(limit.tokens) : ''
+    const done = (value: string | null) => {
+      setEditing(false)
+      // the field shows a rounded figure: left as it was, it changes nothing
+      if (value === null || value === shown) return
+      const tokens = parseTokens(value)
+      if (value.trim() && !tokens) return useApp.getState().toast('Type a number such as 500k or 5M, or nothing for no limit.', 'warn')
+      if (tokens !== limit?.tokens) useApp.getState().updateNodeData(node.id, { limit: tokens ? newLimit(tokens) : undefined })
+    }
+    return (
+      <input
+        className="title-input"
+        style={{ width: 70 }}
+        autoFocus
+        aria-label="Token limit"
+        placeholder="500k, 5M"
+        defaultValue={shown}
+        onMouseDown={(e) => e.stopPropagation()}
+        onBlur={(e) => done(e.target.value)}
+        onKeyDown={(e) => (e.key === 'Enter' ? e.currentTarget.blur() : e.key === 'Escape' && (e.stopPropagation(), done(null)))}
+      />
+    )
+  }
+  return (
+    <button
+      className={limit ? `pill ${limit.hit ? 'yolo' : ''}` : 'icon-btn sm'}
+      aria-label="Set a token limit"
+      title={limit ? `${limit.used.toLocaleString()} of ${limit.tokens.toLocaleString()} tokens used, cache reads included.${limit.hit ? ' Paused: Resume gives it as many again.' : ''} Click to change.` : 'Set a token limit'}
+      onMouseDown={(e) => e.stopPropagation()}
+      onClick={() => setEditing(true)}
+    >
+      {limit ? `${fmtTokens(limit.used)} / ${fmtTokens(limit.tokens)}` : <Gauge size={12} />}
+    </button>
+  )
+}
+
 export function ConsoleActions({ node }: NodeProps<ConsoleData>) {
   const status = useApp((s) => s.statuses[node.id])
   const live = useApp((s) => !!s.live[node.id])
@@ -301,13 +400,21 @@ export function ConsoleActions({ node }: NodeProps<ConsoleData>) {
       >
         <FileDiff size={13} />
       </button>
+      {node.data.soloBranch && (
+        <button className="icon-btn sm" title="Finish its worktree: merge it, or open a pull request" onClick={() => useApp.getState().openPanel('finish', { id: node.id })}>
+          <GitMerge size={13} />
+        </button>
+      )}
+      <button className="icon-btn sm" title="Open in its own window" onClick={() => popOut('console', node.id)}>
+        <AppWindow size={13} />
+      </button>
       {!member && node.data.sessionId && agentById(node.data.agentId)?.session?.fork && (
         <button
           className="icon-btn sm"
           title="Fork: a new console with a copy of this conversation"
           onClick={() => {
-            const { agentId, profileId, model, effort, mode, acceptEdits, autoApprove, cwd, soloBranch, sessionId } = node.data
-            spawnConsoles({ agentId, profileId, model, effort, mode, acceptEdits, autoApprove, places: [{ cwd, soloBranch }], forkFrom: sessionId, at: { x: node.x + node.w + 24, y: node.y } })
+            const { agentId, profileId, model, effort, mode, acceptEdits, autoApprove, cwd, soloBranch, sessionId, limit } = node.data
+            spawnConsoles({ agentId, profileId, model, effort, mode, acceptEdits, autoApprove, limit: limit?.tokens, places: [{ cwd, soloBranch }], forkFrom: sessionId, at: { x: node.x + node.w + 24, y: node.y } })
           }}
         >
           <GitFork size={13} />
@@ -317,7 +424,7 @@ export function ConsoleActions({ node }: NodeProps<ConsoleData>) {
         className="icon-btn sm"
         title="Duplicate"
         onClick={() =>
-          spawnConsoles({ agentId: node.data.agentId, profileId: node.data.profileId, model: node.data.model, effort: node.data.effort, mode: node.data.mode, group: node.groupId, at: { x: node.x + node.w + 24, y: node.y } })
+          spawnConsoles({ agentId: node.data.agentId, profileId: node.data.profileId, model: node.data.model, effort: node.data.effort, mode: node.data.mode, limit: node.data.limit?.tokens, group: node.groupId, at: { x: node.x + node.w + 24, y: node.y } })
         }
       >
         <Copy size={13} />

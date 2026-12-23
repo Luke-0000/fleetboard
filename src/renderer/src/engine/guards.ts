@@ -1,6 +1,5 @@
 import { allConsoles, useApp } from '../state/store'
-import { USAGE_AGENT_IDS, useUsage, usedPct, type Budget } from '../continuity/usageStore'
-import type { UsageAgent } from '../continuity/types'
+import { countsTokens, useUsage, usedPct, type Budget } from '../continuity/usageStore'
 import { journal } from '../lib/journal'
 
 // May the app spend tokens on its own right now?
@@ -14,11 +13,9 @@ import { journal } from '../lib/journal'
 // What the user does by hand is never gated. A ceiling that stopped you typing into your own console
 // would be the wrong thing, and it is not what overspends while you are asleep.
 
-const isUsageAgent = (id: unknown): id is UsageAgent => USAGE_AGENT_IDS.includes(id as UsageAgent)
-
 /** Whether this agent's own ceiling has been reached, in either window. */
 export function atCeiling(agent: string): boolean {
-  if (!isUsageAgent(agent)) return false // a custom agent has no usage log to read, so nothing to measure
+  if (!countsTokens(agent)) return false // a custom agent has no usage log to read, so nothing to measure
   const { limits, budgets } = useUsage.getState()
   const budget: Budget = budgets[agent]
   if (!budget.ceiling) return false
@@ -30,7 +27,7 @@ const told = new Map<string, number>()
 function say(agent: string, what: string) {
   if (Date.now() - (told.get(agent) ?? 0) < 3_600_000) return
   told.set(agent, Date.now())
-  const pct = Math.round((isUsageAgent(agent) ? useUsage.getState().budgets[agent].ceiling : 0) * 100)
+  const pct = Math.round((countsTokens(agent) ? useUsage.getState().budgets[agent].ceiling : 0) * 100)
   const text = `${agent} is at ${pct}% of its budget, so Fleetboard stopped ${what} by itself. Your own prompts still go through; raise the budget or the ceiling in Usage.`
   useApp.getState().toast(text, 'warn')
   journal('guard.ceiling', text, { agent, what })

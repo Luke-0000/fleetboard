@@ -4,7 +4,12 @@
 import '../styles/workbench.css'
 import { registerEngine } from '../engine/engines'
 import { sweepSoloWorktrees } from '../engine/consoles'
+import '../engine/limits'
+import { wireSwitcher } from '../panels/SwitcherPanel'
+import { wireHelp } from '../panels/HelpPanel'
 
 registerEngine(sweepSoloWorktrees)
+registerEngine(wireSwitcher)
+registerEngine(wireHelp)
 
 

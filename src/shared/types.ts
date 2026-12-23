@@ -165,6 +165,8 @@ export interface ConsoleData {
   forkFrom?: string
   /** the branch of the console's own worktree (its cwd), when it was given one */
   soloBranch?: string
+  /** pause it when it has used this many tokens */
+  limit?: import('./limit').TokenLimit
   extraArgs?: string[]
   /** true while the console had a live process when the board was last saved */
   wasRunning?: boolean
@@ -238,9 +240,22 @@ export interface PtySpawnRequest {
   command?: string
 }
 
-/** A Claude Code conversation on this computer (main/transcripts.ts). */
+/** What finishing a console's own worktree would bring into the user's checkout (main/solo.ts). */
+export interface SoloPreview {
+  branch: string
+  /** the commit shown: what is merged or pushed, whatever is committed after */
+  head: string
+  /** the branch the user's checkout is on; '' when it is on none */
+  into: string
+  /** subjects, newest first */
+  commits: string[]
+  diff: string
+}
+
+/** A conversation of an agent CLI on this computer (main/transcripts.ts). */
 export interface SessionSummary {
   id: string
+  agentId: string
   title: string
   cwd: string
   /** the folder is still there */
@@ -276,6 +291,10 @@ export interface Settings {
   plannerAgent: string
   /** CLI used by new team leads; workers inherit it unless explicitly chosen. */
   teamAgent: string
+  /** the model and effort each team role starts with (agents with tune); unset leaves the CLI's own */
+  /** who the bar's text goes to: the selected or a new console (as in Claude Code), or a team */
+  barTo?: 'claude' | 'team'
+  teamTune?: Partial<Record<import('./fleet').FleetRole, { model?: string; effort?: string }>>
   speakReplies: boolean
   voiceName: string
   sttModel: string

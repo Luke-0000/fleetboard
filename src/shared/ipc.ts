@@ -98,6 +98,10 @@ export const INVOKE_CHANNELS = [
   "skills:read",
   "skills:save",
   "solo:create",
+  "solo:merge",
+  "solo:pr",
+  "solo:preview",
+  "solo:remove",
   "solo:sweep",
   "starter:goals",
   "store:forgetProject",
@@ -115,6 +119,7 @@ export const INVOKE_CHANNELS = [
   "sweep:run",
   "update:check",
   "usage:limits",
+  "usage:sessions",
   "usage:spentIn",
   "usage:tokens",
   "webview:devtools",
@@ -192,6 +197,10 @@ export function validateIpc(channel: string, args: unknown[]): void {
     case 'pdf:fromHtml': ok &&= str(a) && str(b); break
     case 'solo:create': ok &&= str(a) && projectId(b) && str(c); break
     case 'solo:sweep': ok &&= str(a) && projectId(b) && Array.isArray(c) && c.every(str); break
+    case 'solo:preview': case 'solo:remove': ok &&= str(a) && projectId(b) && str(c); break
+    case 'solo:merge': ok &&= str(a) && projectId(b) && str(c) && str(d) && str(e); break
+    case 'solo:pr': ok &&= str(a) && projectId(b) && str(c) && str(d) && str(e) && str(args[5]) && !!String(args[5]).trim() && str(args[6]); break
+    case 'usage:sessions': ok &&= Array.isArray(a) && a.length <= 1000 && a.every(str); break
     case 'sessions:search': ok &&= str(a) && String(a).length <= 500; break
     case 'sessions:context': ok &&= str(a) && (b === undefined || str(b)); break
     case 'pty:paste': ok &&= str(a) && str(b) && typeof c === 'boolean'; break

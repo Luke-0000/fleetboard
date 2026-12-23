@@ -196,8 +196,8 @@ function Hint({ text, command }: { text: string; command: string }) {
 function GettingStarted({ ready, opened }: { ready: boolean; opened: boolean }) {
   const steps = [
     { done: ready, title: 'Sign in to an agent.', body: 'Any one of the above. Fleetboard uses the subscriptions you already have.' },
-    { done: opened, title: 'Open a repo.', body: 'It becomes a board, with a few goals to start from taken from the repo itself.' },
-    { done: false, title: 'Give it a goal.', body: 'Type what you want in the bar. A Lead plans it, workers build it in their own branches, and nothing lands in your checkout until you merge it.' }
+    { done: opened, title: 'Open a repo.', body: 'The folder you would run claude in. It becomes a board, and your earlier conversations there can be resumed.' },
+    { done: false, title: 'Say what you want.', body: 'Type it in the bar, as you would in Claude Code: a console starts on it. Switch the bar to Team when a job is big enough for several. Press ? on a board for where everything is.' }
   ]
   return (
     <div className="first-run">

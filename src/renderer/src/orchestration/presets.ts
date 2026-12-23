@@ -202,7 +202,7 @@ export function snapshotLayout(name: string): SavedPreset | null {
   const keep = (n: BoardNode) => {
     if (n.type !== 'console') return JSON.parse(JSON.stringify(n.data ?? {}))
     const d = n.data
-    return { agentId: d.agentId, autoApprove: d.autoApprove, model: d.model, effort: d.effort, mode: d.mode, profileId: d.profileId, extraArgs: d.extraArgs, command: d.command }
+    return { agentId: d.agentId, autoApprove: d.autoApprove, model: d.model, effort: d.effort, mode: d.mode, limit: d.limit?.tokens, profileId: d.profileId, extraArgs: d.extraArgs, command: d.command }
   }
   const ids = new Set([...ws.nodes.map((n) => n.id), ...ws.groups.map((g) => g.id)])
   return {
@@ -230,6 +230,7 @@ export function applySaved(p: SavedPreset, pick: (want: string) => string) {
         model: n.data.model,
         effort: n.data.effort,
         mode: n.data.mode,
+        limit: n.data.limit,
         profileId: n.data.profileId,
         group: groupId,
         // spawnConsoles adds its own padding (and header offset inside a team)

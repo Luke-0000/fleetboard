@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { ArrowLeft, ArrowUpCircle, Briefcase, ChevronDown, Folder, Minus, Plus, Settings, Smartphone, Square, X } from 'lucide-react'
+import { AppWindow, ArrowLeft, ArrowUpCircle, Briefcase, ChevronDown, Folder, Minus, Plus, Settings, Smartphone, Square, X } from 'lucide-react'
 import type { UpdateCheck } from '../../../main/update'
 import { invoke, on, IS_WIN } from '../lib/api'
 import { allConsoles, useApp } from '../state/store'
 import { UsagePill } from './UsagePill'
 import { closeWorkspaceAsking } from './closeWorkspace'
+import { popOut } from '../engine/popouts'
 
 /** A workspace tab as a string (id, name, its console ids): the project object is new on every camera frame, and a string only changes when the tab does. */
 const SEP = '\u0001'
@@ -95,6 +96,18 @@ export function TopBar() {
                 <span>{w.name}</span>
               )}
               {count > 0 && <span className="ws-badge">{count}</span>}
+              {active && w.consoles.length > 0 && (
+                <button
+                  className="ws-x"
+                  title="Show this workspace's consoles in their own window"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    popOut('workspace', w.id)
+                  }}
+                >
+                  <AppWindow size={11} />
+                </button>
+              )}
               {tabs.length > 1 && (
                 <button
                   className="ws-x"

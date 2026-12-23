@@ -18,6 +18,10 @@ describe('detectPrompt: TUI dialogs', () => {
     assert.deepEqual(p?.lines, [' Do you want to proceed?', ' ❯ 1. Yes', '   2. No'])
   })
 
+  test('Claude Code waiting for a sign-in code: a first message is not typed into it', () => {
+    assert.equal(detectPrompt(view(' Browser didn\'t open? Use the url below to sign in\n\n https://example.com/oauth\n\n Paste code here if prompted >'))?.reason, 'sign-in-code')
+  })
+
   test('a menu drawn inside a box (Gemini)', () => {
     const p = detectPrompt(view('╭──────────────────╮\n│ ● 1. Trust folder │\n│   2. Don\'t trust  │\n╰──────────────────╯'))
     assert.equal(p?.reason, 'numbered-menu')
@@ -187,6 +191,18 @@ describe('StatusTracker', () => {
     u.hookEvent('SessionStart', {}, 5000)
     assert.equal(u.evaluate(5100, null), 'idle')
     assert.equal(u.ready, true)
+  })
+
+  test('a first message waits for the SessionStart hook, but not for ever when no hook comes', () => {
+    const t = new StatusTracker(0, true)
+    t.output(100)
+    assert.equal(t.settled(STARTING_MAX_MS - 100), false)
+    assert.equal(t.settled(STARTING_MAX_MS + 100), true)
+    const u = new StatusTracker(0, true)
+    u.hookEvent('SessionStart', {}, 2000)
+    u.output(2000)
+    assert.equal(u.settled(2500), false, 'still drawing')
+    assert.equal(u.settled(3300), true)
   })
 
   test('sustained output is work; one blip is not', () => {

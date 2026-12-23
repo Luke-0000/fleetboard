@@ -517,10 +517,7 @@ export class PtyManager {
     if (s.agentId === 'freebuff') return Date.now() - s.startedAt > 6000 && !s.screen.busy && freebuffInputReady(s.screen.view()) && !detectPrompt(s.screen.view())
     if (s.tracker.status !== 'idle') return false
     if (s.agentId === 'antigravity' && (s.screen.busy || !antigravityInputReady(s.screen.view()))) return false
-    const quiet = Date.now() - s.tracker.lastOutput
-    // wait for the screen to settle: input typed mid-redraw right after startup can get stuck
-    if (s.tracker.hooked) return s.tracker.ready && quiet > 1200
-    return Date.now() - s.startedAt > 6000 && quiet > 2000
+    return s.tracker.settled(Date.now())
   }
 
   status(id: string): ConsoleStatus | null {

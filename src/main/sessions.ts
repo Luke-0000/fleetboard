@@ -114,7 +114,7 @@ function readDir(p: string): string[] {
 }
 
 /** Rollout files under the sessions dir, in day folders from `sinceDay` (YYYY-MM-DD) on. */
-function rollouts(root: string, sinceDay = ''): string[] {
+export function rollouts(root: string, sinceDay = ''): string[] {
   const out: string[] = []
   for (const y of readDir(root).filter((d) => /^\d{4}$/.test(d)))
     for (const m of readDir(path.join(root, y)).filter((d) => /^\d\d$/.test(d)))

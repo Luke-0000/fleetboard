@@ -1,5 +1,6 @@
 import type { BoardNode, ConsoleData, Role } from '@shared/types'
 import { agentById } from '@shared/agents'
+import { newLimit } from '@shared/limit'
 import { request, on } from '../lib/api'
 import { activeWs, allConsoles, useApp } from '../state/store'
 import { findFreeSpot, occupied, viewCentre } from '../board/place'
@@ -81,6 +82,8 @@ export interface SpawnOptions {
   model?: string
   effort?: string
   mode?: string
+  /** tokens each may use before it is paused */
+  limit?: number
   /** a folder per console instead of the project's own (spawnIsolated, a conversation from the session browser) */
   places?: { cwd: string; soloBranch?: string }[]
   /** pick up this conversation / start as a copy of it */
@@ -129,6 +132,7 @@ export function spawnConsoles(opts: SpawnOptions = {}): string[] {
       mode: opts.mode,
       sessionId: opts.sessionId,
       forkFrom: opts.forkFrom,
+      limit: opts.limit ? newLimit(opts.limit) : undefined,
       launch: opts.sessionId ? 'resume' : 'fresh',
       createdAt: Date.now()
     }
@@ -209,6 +213,32 @@ export async function startConsole(node: BoardNode<ConsoleData>, cols: number, r
  */
 export function sendToConsole(id: string, text: string, submit = true) {
   window.fb.send('pty:paste', id, text.trim(), submit)
+}
+
+/** Go to a console, on whichever workspace it is. */
+export function showConsole(id: string) {
+  const app = useApp.getState()
+  const ws = app.project?.workspaces.find((w) => w.nodes.some((n) => n.id === id))
+  if (!ws) return
+  if (ws.id !== app.project?.activeWorkspaceId) app.switchWorkspace(ws.id)
+  setTimeout(() => {
+    useApp.getState().focusItem(id)
+    typeInto(id)
+  }, 60)
+}
+
+/** Put the keyboard in a console's terminal, once it is there (it may be off screen, or just made). */
+export function typeInto(id: string, tries = 10) {
+  const el = document.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(id)}"] .xterm-helper-textarea`)
+  if (el) el.focus({ preventScroll: true })
+  else if (tries) setTimeout(() => typeInto(id, tries - 1), 100)
+}
+
+/** Files dropped on a console: their paths are typed in it, as a terminal does. */
+export function dropFiles(id: string, files: File[]) {
+  const paths = files.map((f) => window.fb.pathForFile(f)).filter(Boolean).map((p) => (/\s/.test(p) ? `"${p}"` : p))
+  // not sendToConsole: it trims, and the space keeps the next one dropped apart
+  if (paths.length) window.fb.send('pty:paste', id, `${paths.join(' ')} `, false)
 }
 
 export const isLive = (id: string) => !!useApp.getState().live[id]

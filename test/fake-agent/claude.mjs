@@ -126,7 +126,8 @@ async function hook(event, payload = {}) {
     for (const h of g.hooks ?? []) {
       if (h.type !== 'command') continue
       await new Promise((resolve) => {
-        const child = spawn('/bin/sh', ['-c', h.command], { stdio: ['pipe', 'ignore', 'ignore'] })
+        const stdio = ['pipe', 'ignore', 'ignore']
+        const child = process.platform === 'win32' ? spawn(h.command, { shell: true, windowsHide: true, stdio }) : spawn('/bin/sh', ['-c', h.command], { stdio })
         const timer = setTimeout(() => child.kill('SIGKILL'), 5000)
         child.on('close', () => (clearTimeout(timer), resolve()))
         child.on('error', () => (clearTimeout(timer), resolve()))

@@ -3,9 +3,11 @@ import { useEffect, useMemo, useState } from 'react'
 import { Bot, Check, Download, Minus, Plus, RefreshCw } from 'lucide-react'
 import type { Profile } from '@shared/types'
 import { AGENTS, validModel } from '@shared/agents'
+import { parseTokens } from '@shared/limit'
+import { countsTokens } from '../continuity/usageStore'
 import { errorText, invoke } from '../lib/api'
 import { useApp } from '../state/store'
-import { spawnConsoles, spawnIsolated } from '../engine/consoles'
+import { showConsole, spawnConsoles, spawnIsolated } from '../engine/consoles'
 import { Modal, Switch } from '../ui/Modal'
 
 const PERMS: Record<string, [string, string]> = {
@@ -27,6 +29,7 @@ export default function SpawnPanel({ agentId: initial, count: initialCount }: { 
   const [model, setModel] = useState('')
   const [effort, setEffort] = useState('')
   const [isolated, setIsolated] = useState(false)
+  const [limit, setLimit] = useState('')
   const [busy, setBusy] = useState(false)
   const [profiles, setProfiles] = useState<Profile[]>([])
   const [profileId, setProfileId] = useState<string>('')
@@ -47,12 +50,15 @@ export default function SpawnPanel({ agentId: initial, count: initialCount }: { 
   const selected = list.find((a) => a.id === agentId)
 
   const tune = selected?.tune
+  const limitable = countsTokens(agentId)
+  const badLimit = limitable && !!limit.trim() && !parseTokens(limit)
   const spawn = async () => {
-    if (busy) return
+    if (busy || badLimit) return
     const opts = {
       agentId,
       count,
       profileId: profileId || undefined,
+      limit: limitable ? parseTokens(limit) ?? undefined : undefined,
       ...(tune
         ? { autoApprove: perm === 'yolo', acceptEdits: perm === 'edits', mode: tune.modes.includes(perm) ? perm : undefined, model: model.trim() || undefined, effort: effort || undefined }
         : { autoApprove: yolo })
@@ -69,7 +75,7 @@ export default function SpawnPanel({ agentId: initial, count: initialCount }: { 
     }
     const [first] = ids
     useApp.getState().closePanel()
-    if (first) setTimeout(() => (count === 1 ? useApp.getState().focusItem(first) : useApp.getState().fitAll()), 60)
+    if (first) count === 1 ? showConsole(first) : setTimeout(() => useApp.getState().fitAll(), 60)
   }
 
   return (
@@ -106,8 +112,8 @@ export default function SpawnPanel({ agentId: initial, count: initialCount }: { 
             </button>
           </div>
           <span className="spacer" />
-          <button className="btn primary" disabled={busy || (!!model.trim() && !!tune && !validModel(model.trim())) || (!installed.has(agentId) && agentId !== 'shell')} onClick={spawn}>
-            Spawn {count > 1 ? count : ''} {selected?.name ?? ''}
+          <button className="btn primary" disabled={busy || badLimit || (!!model.trim() && !!tune && !validModel(model.trim())) || (!installed.has(agentId) && agentId !== 'shell')} onClick={spawn}>
+            Start {count > 1 ? count : ''} {selected?.name ?? ''}
           </button>
         </>
       }
@@ -209,6 +215,15 @@ export default function SpawnPanel({ agentId: initial, count: initialCount }: { 
           </div>
           <Switch title="Give each console its own git worktree" on={isolated} onChange={setIsolated} />
         </div>
+        {limitable && (
+          <div className="settings-row">
+            <div className="grow">
+              <div>Token limit</div>
+              <div className="muted small">{badLimit ? 'Type a number such as 500k or 5M.' : 'Pauses the console once it has used this many, cache reads included. Resume gives it as many again.'}</div>
+            </div>
+            <input className="input" style={{ width: 130 }} aria-label="Token limit" aria-invalid={badLimit} placeholder="No limit" value={limit} onChange={(e) => setLimit(e.target.value)} />
+          </div>
+        )}
         {selected?.yoloArgs && !tune && (
           <div className="settings-row">
             <div className="grow">

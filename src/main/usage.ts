@@ -815,9 +815,19 @@ function folderFor(cwd: string, folders: string[]): string | null {
 }
 const SLUG_MAX = 200
 
+/** Tokens each of these conversations has used so far, its subagents' included; none for one with no log yet. */
+export async function spentBy(ids: string[]): Promise<Record<string, number>> {
+  await scan(false)
+  const want = new Set(ids)
+  const out: Record<string, number> = {}
+  for (const agent of USAGE_AGENTS) for (const x of eventsOf(agent)) if (want.has(x.session)) out[x.session] = (out[x.session] ?? 0) + weight(x.e)
+  return out
+}
+
 export function register(ctx: MainContext) {
   emit = ctx.emit
   ctx.ipc.handle('usage:spentIn', (_e, cwds: string[]) => spentIn((Array.isArray(cwds) ? cwds : []).map(String).slice(0, 32)))
+  ctx.ipc.handle('usage:sessions', (_e, ids: string[]) => spentBy(ids))
   ctx.ipc.handle('usage:tokens', async (_e, opts?: { force?: boolean }) => {
     await scan(!!opts?.force)
     return buildReport()
