@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { agentById } from '@shared/agents'
 import { allConsoles, useApp } from '../state/store'
 import { isLive, spawnConsoles, typeInto } from '../engine/consoles'
 import { useHelm } from './helm/helm'
@@ -36,7 +37,8 @@ export const draftInBar = (text: string, team = false) => useHelm.setState((s) =
 
 /** Start a console, select it (so the next message goes to it) and show it. */
 export function startOne(prompt?: string, keys = false) {
-  const [id] = spawnConsoles({ initialPrompt: prompt || undefined })
+  const { defaultAgent, newTune } = useApp.getState().settings
+  const [id] = spawnConsoles({ initialPrompt: prompt || undefined, ...(agentById(defaultAgent)?.tune && newTune) })
   if (!id) return
   setTimeout(() => {
     useApp.getState().focusItem(id)

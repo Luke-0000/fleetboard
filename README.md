@@ -82,6 +82,7 @@ The installer is built with Electron's fuses set (`electron-builder.yml`): it ca
 Open the folder you would run `claude` in, type what you want in the bar and press Enter: a console starts on it, and what you type next goes to that same conversation. Each console is the real Claude Code, with your own settings, `CLAUDE.md`, skills, hooks and MCP servers.
 
 - **The bar** shows who it talks to: the selected console, or *New Claude Code* when none is. Click the tag (or <kbd>Shift</kbd>+<kbd>Tab</kbd>) to switch it to **Team**. Speech always goes to Oracle.
+- **Model and effort** are next to it: for the selected console, which picks the same conversation up again with them once it is idle, or for the next one you start. *Opus*, *Sonnet* and the rest are the newest your Claude Code knows, so an older one gives an older model: `claude update`.
 - **Slash commands** work in the bar. `/new`, `/resume`, `/diff`, `/usage`, `/memory`, `/skills`, `/login`, `/config` and `/help` open what the board has for it; any other, such as `/model` or `/compact`, goes to the selected console.
 - **An empty board** offers a new conversation, the last one you had in that folder, or any other.
 - **Terminals** copy and paste as usual: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> / <kbd>V</kbd>, and on Windows <kbd>Ctrl</kbd>+<kbd>C</kbd> with text selected and <kbd>Ctrl</kbd>+<kbd>V</kbd>. A picture pasted into Claude Code is attached, and a file dropped on a console types its path.

@@ -11,6 +11,7 @@ import { agentColor, agentLabel, onConsoleData, spawnConsoles, startConsole } fr
 import type { NodeProps } from './types'
 import { useFleet } from '../engine/fleet'
 import { useActivity } from '../engine/activity'
+import { delivering, restarting, useModels } from '../engine/tune'
 import { popIn, popOut, popoutOf, usePopouts, windows } from '../engine/popouts'
 import { diffLabel } from '@shared/live'
 import { currentTerminalTheme } from '../ui/theme'
@@ -188,7 +189,12 @@ export function ConsoleTerminal({ node }: Props) {
 
   useEffect(() => {
     if (status === 'exited' && phase === 'running') setPhase('exited')
-  }, [status, phase])
+    // ended to change its model or effort: straight back to the same conversation
+    if (phase === 'exited' && restarting.has(node.id)) launch(true)
+    // started again, and what was heard of the last one's end came late
+    else if (phase === 'exited' && live && status !== 'exited') setPhase('running')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, phase, live])
 
   // Deliver a queued first prompt (spawn with a prompt, a handoff's brief). The main process waits until
   // the CLI can take input and makes sure Enter took: typed at the first "idle", Claude Code could drop it.
@@ -196,7 +202,10 @@ export function ConsoleTerminal({ node }: Props) {
     const pending = node.data.pendingPrompt
     if (!pending || !live) return
     useApp.getState().updateNodeData(node.id, { pendingPrompt: undefined })
-    invoke<boolean>('pty:deliver', node.id, pending.trim()).then(
+    delivering.add(node.id)
+    // a moment longer: it is typed, then submitted
+    const sent = () => setTimeout(() => delivering.delete(node.id), 3000)
+    invoke<boolean>('pty:deliver', node.id, pending.trim()).finally(sent).then(
       (ok) => !ok && useApp.getState().toast(`${node.data.name} did not start in time; its first message was not sent`, 'warn'),
       () => {}
     )
@@ -204,6 +213,7 @@ export function ConsoleTerminal({ node }: Props) {
 
   async function launch(resume: boolean) {
     const term = termRef.current!
+    restarting.delete(node.id)
     setPhase('running')
     if (resume) term.write('\x1b[38;2;255;106;69m⟳ Restoring console, picking up the last conversation…\x1b[0m\r\n')
     try {
@@ -290,7 +300,7 @@ export function ConsoleHeader({ node }: Props) {
           {node.data.name}
         </span>
       )}
-      <span className="node-sub">{[agentLabel(node.data.agentId), node.data.model, node.data.effort].filter(Boolean).join(' · ')}</span>
+      <span className="node-sub">{[agentLabel(node.data.agentId), node.data.model !== 'default' && node.data.model, node.data.effort].filter(Boolean).join(' · ')}</span>
       <FleetBadge id={node.id} />
       {yolo && agentById(node.data.agentId)?.yoloArgs && <span className="pill yolo">yolo</span>}
       {!yolo && node.data.acceptEdits && agentById(node.data.agentId)?.editsArgs && <span className="pill">edits</span>}
@@ -318,7 +328,11 @@ function ContextMeter({ node, status }: { node: NodeProps<ConsoleData>['node']; 
   useEffect(() => {
     if (agentId !== 'claude' || !sessionId) return setCtx(null)
     let alive = true
-    const read = () => request('sessions:context', sessionId, profileId).then((c) => alive && setCtx(c), () => {})
+    const read = () => request('sessions:context', sessionId, profileId).then((c) => {
+      if (!alive) return
+      setCtx(c)
+      if (c) useModels.setState({ [node.id]: c.model })
+    }, () => {})
     void read()
     // a long turn grows it too
     const t = status === 'working' ? setInterval(read, 30_000) : undefined
@@ -326,7 +340,7 @@ function ContextMeter({ node, status }: { node: NodeProps<ConsoleData>['node']; 
       alive = false
       clearInterval(t)
     }
-  }, [agentId, sessionId, profileId, status])
+  }, [node.id, agentId, sessionId, profileId, status])
   if (!ctx) return null
   return (
     <span className="node-sub" title={`${ctx.tokens.toLocaleString()} tokens in context at the last reply (${ctx.model})`}>

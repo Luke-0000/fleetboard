@@ -59,6 +59,65 @@ test('what is typed in the bar is done by one Claude, and the next message goes 
   assert.equal(await app.eval((b) => (document.querySelector(b) as HTMLInputElement).value, BAR), 'and the egret', 'the up arrow brings back what was typed')
 })
 
+const pick = (label: string, value: string) =>
+  app.eval(({ label, value }) => {
+    const el = document.querySelector(`.command-bar [aria-label="${label} it uses"]`) as HTMLSelectElement
+    el.value = value
+    el.dispatchEvent(new Event('change', { bubbles: true }))
+  }, { label, value })
+const picked = () => app.eval(() => (document.querySelector('.command-bar [aria-label="Model it uses"]') as HTMLSelectElement).selectedOptions[0]!.text)
+const flag = (e: any, f: string) => (e.args.includes(f) ? e.args[e.args.indexOf(f) + 1] : undefined)
+
+test('the model and effort in the bar change the console it talks to, which goes on with its conversation', async () => {
+  const before = starts()
+  const { session } = before.at(-1)
+  assert.equal(flag(before.at(-1), '--model'), undefined, 'Claude Code’s own until one is picked')
+  await pick('Model', 'opus')
+  await pick('Effort', 'high')
+  await app.waitFor(() => starts().length > before.length, { timeout: 30_000, label: 'the restart' })
+  const now = starts().at(-1)
+  assert.deepEqual([flag(now, '--model'), flag(now, '--effort'), flag(now, '--resume')], ['opus', 'high', session])
+  assert.equal(await picked(), 'Opus')
+  await app.waitFor(async () => !(await app.texts('.console-exited')).length, { label: 'the console runs again' })
+  // which Opus: what the last reply came from
+  fs.appendFileSync(path.join(path.dirname(old), `${session}.jsonl`), JSON.stringify({ type: 'assistant', message: { model: 'claude-opus-4-8', usage: { input_tokens: 5 } } }) + '\n')
+  await bar('and the stork')
+  await app.waitFor(() => prompts().includes('and the stork'), { label: 'the next message' })
+  await app.waitFor(async () => (await picked()) === 'Opus 4.8', { label: 'the model it really is' })
+  await shot('model')
+  // changed while it works: not before the reply is done, and the default is asked for by name
+  await pick('Model', '')
+  await app.waitFor(() => starts().length > before.length + 1, { timeout: 30_000, label: 'the second restart' })
+  assert.equal(flag(starts().at(-1), '--model'), 'default')
+  await app.waitFor(async () => !(await app.texts('.console-exited')).length, { label: 'running' })
+  await new Promise((r) => setTimeout(r, 1500))
+  assert.equal(starts().length, before.length + 2, 'each choice, or pair of them, starts it again once')
+})
+
+test('a model picked with nothing selected is for the next one, and a change right after a first message does not lose it', async () => {
+  const select = (ids: string[]) => app.eval((ids) => (window as any).__fleetboard.useApp.getState().setSelection(ids), ids)
+  const was = await app.eval(() => (window as any).__fleetboard.useApp.getState().selection as string[])
+  await select([])
+  await app.waitFor(async () => (await to()) === 'New Claude Code', { label: 'nothing selected' })
+  const n = starts().length
+  await pick('Model', 'sonnet')
+  await bar('fix the crane')
+  await app.waitFor(async () => (await to()) !== 'New Claude Code', { label: 'the new one' })
+  await pick('Model', 'haiku')
+  await app.waitFor(() => starts().length === n + 2, { timeout: 40_000, label: 'the restart' })
+  assert.deepEqual(starts().slice(n).map((e) => flag(e, '--model')), ['sonnet', 'haiku'])
+  assert.equal(starts()[n].session, starts()[n + 1].session)
+  assert.equal(prompts().filter((p) => p === 'fix the crane').length, 1, 'said once, before it was started again')
+  // as it was, for the tests below
+  await app.eval(async (id) => {
+    const app = (window as any).__fleetboard.useApp.getState()
+    await (window as any).fb.invoke('pty:kill', id)
+    app.removeNodes([id])
+    await app.setSettings({ newTune: undefined })
+  }, await app.eval(() => (window as any).__fleetboard.useApp.getState().selection[0] as string))
+  await select(was)
+})
+
 test('a goal drafted for a team and dropped leaves the bar on Claude', async () => {
   await app.click('.chip', 'Brainstorm')
   await app.waitFor(async () => (await to()) === 'Team', { label: 'the draft is for a team' })
@@ -130,7 +189,7 @@ test('in a console, Ctrl+C copies what is selected and interrupts when nothing i
   await app.drag({ x: box.x + 4, y: box.y + 4 }, { x: box.x + box.w - 8, y: box.y + box.h - 8 })
   await press(T, 'c', { ctrlKey: true, code: 'KeyC', keyCode: 67 })
   const copied = await app.waitFor(() => app.eval(() => (window as any).copied[0] as string), { label: 'the copy' })
-  assert.match(copied, /fix the heron/)
+  assert.match(copied, /compact keep the plan/)
   assert.ok(!sent().includes('\x03'), 'the agent was not interrupted')
   assert.equal(await press(T, 'v', { ctrlKey: true, code: 'KeyV', keyCode: 86 }), true, 'not taken from the browser, which pastes')
   assert.ok(!sent().includes('\x16'))

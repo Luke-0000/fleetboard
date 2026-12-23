@@ -7,6 +7,7 @@ import { agentColor, agentLabel } from '../engine/consoles'
 import { STATUS_TEXT } from '../orchestration/fleet'
 import { nameOf, norm } from './actions'
 import { barConsole, runSlash, switchBar, tellClaude, toTeam, useBar, useToTeam } from './bar'
+import { ModelPicker } from './ModelPicker'
 import { parseSlash, slashOptions } from './slash'
 import { cancelPending, runCommand } from './planner'
 import { cancelListening, toggleListening } from './stt'
@@ -79,6 +80,7 @@ export function CommandBar() {
               {team ? <Users size={12} /> : <CornerDownRight size={12} />} {team ? 'Team' : (to ?? `New ${fresh}`)}
             </button>
           )}
+          {!replyTo && !team && <ModelPicker />}
           <CommandInput
             primary
             placeholder={replyTo ? `Answer ${replyTo} in your own words…` : !team ? (to ? `Message ${to}  ·  / for commands` : 'What do you want to do?  ·  / for commands') : helm ? 'Ask Oracle, or say "brainstorm …"' : 'Hold space to speak · @ to direct…'}

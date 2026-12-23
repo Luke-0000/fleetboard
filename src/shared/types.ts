@@ -294,6 +294,8 @@ export interface Settings {
   /** the model and effort each team role starts with (agents with tune); unset leaves the CLI's own */
   /** who the bar's text goes to: the selected or a new console (as in Claude Code), or a team */
   barTo?: 'claude' | 'team'
+  /** the model and effort chosen in the bar for the consoles it starts */
+  newTune?: { model?: string; effort?: string }
   teamTune?: Partial<Record<import('./fleet').FleetRole, { model?: string; effort?: string }>>
   speakReplies: boolean
   voiceName: string
