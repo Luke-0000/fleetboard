@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { create } from 'zustand'
 import { plural } from '../orchestration/fleet'
 import {
   ArrowDownToLine,
@@ -18,10 +19,12 @@ import {
   X
 } from 'lucide-react'
 import { invoke } from '../lib/api'
-import { useApp } from '../state/store'
+import { consoleNodes, sendToConsole } from '../engine/consoles'
+import { diffLines, reviewMessage, type Comment } from './review'
+import { allConsoles, useApp } from '../state/store'
 import { git, refreshGit, useGitStatus, type GitBranch as Branch, type GitCommit, type GitFile, type GitPr, type GitRemote } from './gitStore'
 import { GithubMark } from './icons'
-import { baseName, dirname, midTruncate } from './paths'
+import { baseName, dirname, midTruncate, sameFolder } from './paths'
 
 type Busy = '' | 'commit' | 'push' | 'pull' | 'fetch' | 'init' | 'checkout'
 
@@ -300,6 +303,7 @@ export function GitView({ cwd, variant }: { cwd: string; variant: 'node' | 'draw
               })}
             </div>
             {viewer?.kind === 'file' && <DiffViewer cwd={cwd} viewer={viewer} onClose={() => setViewer(null)} />}
+            <ReviewBar cwd={cwd} />
             <div className="gv-commit">
               <input
                 className="input gv-msg"
@@ -383,6 +387,51 @@ export function GitView({ cwd, variant }: { cwd: string; variant: 'node' | 'draw
   )
 }
 
+// ---------- review comments ----------
+
+const NONE: Comment[] = []
+/** comments not sent yet, by folder: they outlive the drawer being closed, not the app */
+const useReview = create<{ of: Record<string, Comment[]> }>(() => ({ of: {} }))
+const setComments = (cwd: string, list: Comment[]) => useReview.setState((s) => ({ of: { ...s.of, [cwd]: list } }))
+
+/** Sends the comments to a console: the one working in this folder first. */
+function ReviewBar({ cwd }: { cwd: string }) {
+  const comments = useReview((s) => s.of[cwd]) ?? NONE
+  const live = useApp((s) => s.live)
+  const [picked, setPicked] = useState('')
+  if (!comments.length) return null
+  const here = (id: string) => sameFolder(String(allConsoles().find((c) => c.id === id)?.data.cwd), cwd)
+  const agents = consoleNodes().filter((c) => live[c.id] && c.data.agentId !== 'shell' && !c.data.command)
+  const sorted = [...agents].sort((a, b) => Number(here(b.id)) - Number(here(a.id)))
+  const target = sorted.find((c) => c.id === picked) ?? sorted[0]
+  return (
+    <div className="row gv-review">
+      <span className="small">{plural(comments.length, 'comment')} for</span>
+      <select className="select grow" aria-label="Agent to send comments to" value={target?.id ?? ''} disabled={!target} onChange={(e) => setPicked(e.target.value)}>
+        {!target && <option value="">no agent running</option>}
+        {sorted.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.data.name}
+            {here(c.id) ? '' : ' (another folder)'}
+          </option>
+        ))}
+      </select>
+      <button
+        className="btn sm primary"
+        disabled={!target}
+        onClick={() => {
+          if (!target) return
+          sendToConsole(target.id, reviewMessage(comments))
+          setComments(cwd, [])
+          toast(`Sent ${plural(comments.length, 'comment')} to ${target.data.name}`, 'ok')
+        }}
+      >
+        Send
+      </button>
+    </div>
+  )
+}
+
 // ---------- diff viewer ----------
 
 function DiffViewer({ cwd, viewer, onClose }: { cwd: string; viewer: Viewer; onClose: () => void }) {
@@ -407,7 +456,15 @@ function DiffViewer({ cwd, viewer, onClose }: { cwd: string; viewer: Viewer; onC
     }
   }, [cwd, key]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const lines = useMemo(() => (text ?? '').split('\n').slice(0, 4000), [text])
+  const lines = useMemo(() => diffLines(text ?? '').slice(0, 4000), [text])
+  const file = viewer.kind === 'file' ? viewer.file.path : null
+  const [draft, setDraft] = useState<number | null>(null)
+  const comments = useReview((s) => s.of[cwd]) ?? NONE
+  const add = (i: number, words: string) => {
+    const l = lines[i]
+    setDraft(null)
+    if (file && l?.line && words.trim()) setComments(cwd, [...comments, { path: file, line: l.line, removed: l.cls === 'del', code: l.text.slice(1), text: words.trim() }])
+  }
   const title = viewer.kind === 'file' ? viewer.file.path : `${viewer.commit.short} · ${viewer.commit.subject}`
   return (
     <div className="gdiff" onClick={(e) => e.stopPropagation()}>
@@ -428,23 +485,43 @@ function DiffViewer({ cwd, viewer, onClose }: { cwd: string; viewer: Viewer; onC
           </div>
         ) : (
           <pre className="gdiff-pre">
-            {lines.map((l, i) => {
-              const cls =
-                l.startsWith('+++') || l.startsWith('---') || l.startsWith('diff --git') || l.startsWith('index ')
-                  ? 'meta'
-                  : l.startsWith('+')
-                    ? 'add'
-                    : l.startsWith('-')
-                      ? 'del'
-                      : l.startsWith('@@')
-                        ? 'hunk'
-                        : ''
-              return (
-                <div key={i} className={`gdl ${cls}`}>
-                  {l || ' '}
+            {lines.map((l, i) => (
+              <div key={i}>
+                <div className={`gdl ${l.cls}`}>
+                  {file && l.line && (
+                    <button className="gdl-add" title={`Comment on line ${l.line}`} aria-label={`Comment on line ${l.line}`} onClick={() => setDraft(i)}>
+                      +
+                    </button>
+                  )}
+                  {l.text || ' '}
                 </div>
-              )
-            })}
+                {draft === i && (
+                  <textarea
+                    className="input gdl-draft"
+                    autoFocus
+                    rows={2}
+                    aria-label={`Comment on line ${l.line}`}
+                    placeholder="Comment for the agent. Enter adds it, Esc cancels."
+                    onKeyDown={(e) => {
+                      e.stopPropagation()
+                      if (e.key === 'Escape') setDraft(null)
+                      else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                        e.preventDefault()
+                        add(i, e.currentTarget.value)
+                      }
+                    }}
+                  />
+                )}
+                {file && comments.map((c, n) => c.path === file && c.line === l.line && c.removed === (l.cls === 'del') && c.code === l.text.slice(1) && (
+                  <div key={n} className="gdl-note">
+                    <span className="grow">{c.text}</span>
+                    <button className="icon-btn sm" title="Remove this comment" onClick={() => setComments(cwd, comments.filter((x) => x !== c))}>
+                      <X size={11} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ))}
           </pre>
         )}
       </div>

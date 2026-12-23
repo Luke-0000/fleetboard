@@ -73,6 +73,8 @@ src/main/                Electron main process
                          only when the user runs it
   knowledge.ts           what a repo's own files say about its checks, owners and style (plain reads)
   skills.ts              Claude Code skills: SKILL.md folders, personal and per project
+  solo.ts                a worktree for one console without a team; leftovers are cleared at project open, only when empty of work
+  transcripts.ts         every Claude Code conversation on this computer: list, search, context size (reads only)
   starter.ts             first goals for an empty board, read from the repo (a plan, a TODO), never generated
   activity.ts            what a console is doing, from the tool-call bullets its terminal shows
   suspend.ts             pause on Windows: a console's process tree frozen through Windows' own suspend
@@ -204,7 +206,7 @@ src/renderer/src/
   runs a single file against the current build.
 - CI (.github/workflows/ci.yml) runs typecheck (twice: `tsconfig.json` and `tsconfig.strict.json`),
   the linter, two `npm audit` passes, unit and end-to-end tests on Linux, and typecheck, unit tests,
-  a build and the Windows-specific e2e files (windows.test.ts, smoke.test.ts) on Windows. It runs on a pull request and on a push to master —
+  a build and the Windows-specific e2e files (windows.test.ts, smoke.test.ts, solo-sessions.test.ts) on Windows. It runs on a pull request and on a push to master —
   a branch with a pull request open would otherwise run all of it twice. The Windows installer is
   built on master as a packaging check and not kept: release.yml builds the shipped one from a
   vX.Y.Z tag on master, after the tests pass.

@@ -61,6 +61,9 @@ export function BottomBar() {
         <button className="chip" onClick={() => app.openPanel('spawn')}>
           New console
         </button>
+        <button className="chip" title="Find any Claude Code conversation on this computer, and resume or fork it here" onClick={() => app.openPanel('sessions')}>
+          Sessions
+        </button>
         <button
           className="chip"
           onClick={() => {

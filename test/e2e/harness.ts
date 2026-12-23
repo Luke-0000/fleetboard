@@ -275,6 +275,8 @@ export class App {
     if (opts.realClaudeConfig) env.CLAUDE_CONFIG_DIR = opts.realClaudeConfig
     Object.assign(env, {
       HOME: sb.home,
+      // what Windows calls home: without it a test there read, and wrote, the real ~/.claude
+      ...(process.platform === 'win32' ? { USERPROFILE: sb.home } : {}),
       FLEETBOARD_HOME: sb.fbHome,
       SHELL: '/bin/bash',
       // Windows keeps the system PATH (PowerShell, git, taskkill live there)

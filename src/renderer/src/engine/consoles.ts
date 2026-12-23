@@ -78,6 +78,14 @@ export interface SpawnOptions {
   profileId?: string
   /** first message typed into each new console once it is ready */
   initialPrompt?: string
+  model?: string
+  effort?: string
+  mode?: string
+  /** a folder per console instead of the project's own (spawnIsolated, a conversation from the session browser) */
+  places?: { cwd: string; soloBranch?: string }[]
+  /** pick up this conversation / start as a copy of it */
+  sessionId?: string
+  forkFrom?: string
   cols?: number
   at?: { x: number; y: number }
 }
@@ -111,11 +119,17 @@ export function spawnConsoles(opts: SpawnOptions = {}): string[] {
     const data: ConsoleData = {
       agentId,
       name,
-      cwd: project.path,
+      cwd: opts.places?.[i]?.cwd ?? project.path,
+      soloBranch: opts.places?.[i]?.soloBranch,
       autoApprove: opts.autoApprove,
       acceptEdits: opts.acceptEdits,
       profileId: opts.profileId,
-      launch: 'fresh',
+      model: opts.model,
+      effort: opts.effort,
+      mode: opts.mode,
+      sessionId: opts.sessionId,
+      forkFrom: opts.forkFrom,
+      launch: opts.sessionId ? 'resume' : 'fresh',
       createdAt: Date.now()
     }
     const id = app.addNode({
@@ -133,6 +147,36 @@ export function spawnConsoles(opts: SpawnOptions = {}): string[] {
   return ids
 }
 
+/** spawnConsoles, each console in a git worktree and on a branch of its own (main/solo.ts). */
+export async function spawnIsolated(opts: SpawnOptions): Promise<string[]> {
+  const project = useApp.getState().project
+  if (!project) return []
+  const names: string[] = []
+  const places: { cwd: string; soloBranch: string }[] = []
+  const taken = allConsoles().map((c) => c.data.name as string)
+  for (let i = 0; i < (opts.count ?? 1); i++) {
+    const name = nextName([...taken, ...names])
+    // one at a time: git locks the repository while it adds one
+    const w = await request('solo:create', project.path, project.id, name)
+    names.push(name)
+    places.push({ cwd: w.cwd, soloBranch: w.branch })
+  }
+  // another project was opened meanwhile: the worktrees are empty, and the next sweep clears them
+  if (useApp.getState().project?.id !== project.id) return []
+  return spawnConsoles({ ...opts, names, places })
+}
+
+/** When a project opens: clear the worktrees closed consoles left behind, if nothing is in them. */
+export function sweepSoloWorktrees() {
+  let last: string | undefined
+  useApp.subscribe((s) => {
+    if (s.project?.id === last) return
+    last = s.project?.id
+    if (!s.project) return
+    void request('solo:sweep', s.project.path, s.project.id, allConsoles().map((c) => c.data.cwd)).catch(() => {})
+  })
+}
+
 /** Build the PTY spawn request for a console node and start it. */
 export async function startConsole(node: BoardNode<ConsoleData>, cols: number, rows: number, resume = false) {
   const app = useApp.getState()
@@ -146,6 +190,10 @@ export async function startConsole(node: BoardNode<ConsoleData>, cols: number, r
     sessionId: node.data.sessionId,
     autoApprove: node.data.autoApprove,
     acceptEdits: node.data.acceptEdits,
+    model: node.data.model,
+    effort: node.data.effort,
+    mode: node.data.mode,
+    forkFrom: node.data.forkFrom,
     profileId: node.data.profileId,
     extraArgs: node.data.extraArgs,
     command: node.data.command

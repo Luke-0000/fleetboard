@@ -30,7 +30,7 @@ import { observeCheck, outsideWork, runCheck, startLive, stopCheck, stopLive } f
 // step on each other or on the user's checkout. Messages are typed into a console when it goes idle.
 
 const fleetDir = path.join(dirs.root, 'fleet')
-const treesDir = path.join(dirs.root, 'worktrees')
+export const treesDir = path.join(dirs.root, 'worktrees')
 fs.mkdirSync(fleetDir, { recursive: true })
 fs.mkdirSync(treesDir, { recursive: true })
 
@@ -177,7 +177,7 @@ async function git(cwd: string, args: string[]): Promise<{ ok: boolean; out: str
   return { ok: r.code === 0, out: r.stdout.trim(), err: r.stderr.trim() }
 }
 
-const slugify = (t: string) =>
+export const slugify = (t: string) =>
   t
     .toLowerCase()
     .replace(/[^a-z0-9\s-]/g, ' ')
@@ -200,10 +200,22 @@ function linkHeavyDirs(projectPath: string, wt: string) {
     }
   }
 }
+/** Take those links out again, before a worktree is removed. False when one is still there. */
+export function unlinkHeavyDirs(wt: string): boolean {
+  for (const d of LINKED_DIRS) {
+    const p = path.join(wt, d)
+    try {
+      if (fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink()) fs.rmSync(p)
+    } catch {
+      return false
+    }
+  }
+  return true
+}
 /** Stage everything a member changed, dependency folders aside. */
 const addAll = async (cwd: string) => git(cwd, ['add', '-A', '--', '.', ...(await outsideWork(cwd))])
 
-async function createWorktree(repoCwd: string, projectPath: string, projectId: string, dirName: string, branch: string) {
+export async function createWorktree(repoCwd: string, projectPath: string, projectId: string, dirName: string, branch: string) {
   const dir = path.join(treesDir, assertProjectId(projectId), dirName)
   fs.mkdirSync(path.dirname(dir), { recursive: true })
   const r = await git(repoCwd, ['worktree', 'add', '-b', branch, dir, 'HEAD'])

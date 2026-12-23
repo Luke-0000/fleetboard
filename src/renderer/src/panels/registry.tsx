@@ -15,6 +15,7 @@ import SettingsPanel from './SettingsPanel'
 import GitPanel from './GitPanel'
 import ChatPanel from './ChatPanel'
 import SweepPanel from './SweepPanel'
+import SessionsPanel from './SessionsPanel'
 import CiPanel from './CiPanel'
 import JournalPanel from './JournalPanel'
 import CodeStudio from '../studios/CodeStudio'
@@ -46,7 +47,8 @@ export const PANELS: Record<string, ComponentType<any>> = {
   documents: DocumentsStudio,
   diagrams: DiagramsStudio,
   fleetDiff: FleetDiffPanel,
-  sweep: SweepPanel
+  sweep: SweepPanel,
+  sessions: SessionsPanel
 } satisfies Record<ModalName, ComponentType<any>>
 
 export const DRAWERS: Record<string, ComponentType<any>> = {

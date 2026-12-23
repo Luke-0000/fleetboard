@@ -33,7 +33,8 @@ export const AGENTS: AgentDef[] = [
   {
     id: 'claude', name: 'Claude Code', vendor: 'Anthropic', bin: 'claude', color: '#d97757',
     resumeArgs: ['--continue'], yoloArgs: ['--dangerously-skip-permissions'], editsArgs: ['--permission-mode', 'acceptEdits'], configEnv: 'CLAUDE_CONFIG_DIR',
-    session: { start: (id) => ['--session-id', id], resume: (id) => ['--resume', id] },
+    session: { start: (id) => ['--session-id', id], resume: (id) => ['--resume', id], fork: (from, id) => ['--resume', from, '--fork-session', '--session-id', id] },
+    tune: { models: ['fable', 'opus', 'sonnet', 'haiku'], efforts: ['low', 'medium', 'high', 'xhigh', 'max'], modes: ['plan', 'auto'] },
     headless: (p) => ['-p', promptArg(p)], homepage: 'https://claude.com/product/claude-code',
     install: 'npm i -g @anthropic-ai/claude-code'
   },
@@ -89,6 +90,19 @@ export const AGENTS: AgentDef[] = [
   { id: 'trae', name: 'Trae Agent', vendor: 'ByteDance', bin: 'trae-cli', color: '#ef4444' },
   { id: 'shell', name: 'Shell', vendor: 'Default', bin: '$SHELL', color: '#78716c' }
 ]
+
+/** A model name as typed: an alias or a full id, never something a CLI or cmd.exe could read as more than that. */
+export const validModel = (m: unknown): m is string => typeof m === 'string' && /^[A-Za-z0-9][\w.:/@[\]-]{0,99}$/.test(m)
+
+/** The flags for the model, effort and permission mode chosen for a console. Anything the agent does not take is left out. */
+export function tuneArgs(agent: AgentDef, t: { model?: string; effort?: string; mode?: string }): string[] {
+  if (!agent.tune) return []
+  return [
+    ...(validModel(t.model) ? ['--model', t.model] : []),
+    ...(t.effort && agent.tune.efforts.includes(t.effort) ? ['--effort', t.effort] : []),
+    ...(t.mode && agent.tune.modes.includes(t.mode) ? ['--permission-mode', t.mode] : [])
+  ]
+}
 
 export const agentById = (id: string, custom: AgentDef[] = []): AgentDef | undefined =>
   AGENTS.find((a) => a.id === id) ?? custom.find((a) => a.id === id)

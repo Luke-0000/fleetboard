@@ -85,6 +85,9 @@ export const INVOKE_CHANNELS = [
   "remote:enable",
   "remote:reset",
   "remote:status",
+  "sessions:context",
+  "sessions:list",
+  "sessions:search",
   "shell:openExternal",
   "shell:openPath",
   "shell:showItem",
@@ -94,6 +97,8 @@ export const INVOKE_CHANNELS = [
   "skills:open",
   "skills:read",
   "skills:save",
+  "solo:create",
+  "solo:sweep",
   "starter:goals",
   "store:forgetProject",
   "store:getGlobal",
@@ -168,6 +173,8 @@ export type SendChannel = typeof SEND_CHANNELS[number]
 const inbound = new Set<string>([...INVOKE_CHANNELS, ...SEND_CHANNELS])
 const str = (v: unknown) => typeof v === 'string' && v.length <= 2_000_000
 const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+/** also a folder name (~/.fleetboard/worktrees/<id>) */
+const projectId = (v: unknown) => str(v) && /^[\w-]+$/.test(String(v))
 const finite = (v: unknown) => typeof v === 'number' && Number.isFinite(v)
 
 const stringFirst = new Set(['store:projectId', 'store:loadProject', 'store:forgetProject', 'store:getGlobal', 'fs:read', 'fs:tree', 'fs:exists', 'fs:mkdir', 'fs:stat', 'fs:grantDropped', 'shell:openExternal', 'shell:openPath', 'shell:showItem', 'cli:cancel', 'pty:kill', 'pty:pause', 'pty:resume', 'pty:buffer', 'pty:tail', 'pty:prompt', 'pty:info', 'pty:ruleFingerprint', 'fleet:state', 'fleet:isolation', 'fleet:diff', 'fleet:discard', 'fleet:done', 'fleet:openPr', 'fleet:mergeReady', 'fleet:revertMerge', 'fleet:runCheck', 'fleet:checkOff', 'ci:status', 'ci:failedLog', 'ci:prFeedback', 'git:isRepo', 'git:init', 'git:status', 'git:diff', 'git:show', 'git:commit', 'git:log', 'git:push', 'git:pull', 'git:fetch', 'git:branches', 'git:checkout', 'git:remote', 'git:prList'])
@@ -183,6 +190,10 @@ export function validateIpc(channel: string, args: unknown[]): void {
     case 'pty:write': case 'pty:deliver': case 'fs:writeBase64': case 'goal:check':
     case 'fleet:verifyReady': case 'fleet:userMessage': case 'fleet:fromGitHub': case 'fleet:answer':
     case 'pdf:fromHtml': ok &&= str(a) && str(b); break
+    case 'solo:create': ok &&= str(a) && projectId(b) && str(c); break
+    case 'solo:sweep': ok &&= str(a) && projectId(b) && Array.isArray(c) && c.every(str); break
+    case 'sessions:search': ok &&= str(a) && String(a).length <= 500; break
+    case 'sessions:context': ok &&= str(a) && (b === undefined || str(b)); break
     case 'pty:paste': ok &&= str(a) && str(b) && typeof c === 'boolean'; break
     case 'pty:resize': ok &&= str(a) && finite(b) && finite(c) && Number(b) >= 2 && Number(c) >= 1 && Number(b) <= 2000 && Number(c) <= 2000; break
     case 'fs:write': ok &&= str(a) && str(b) && (c === undefined || (obj(c) && (c.base === undefined || c.base === null || str(c.base)))); break

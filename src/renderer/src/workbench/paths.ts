@@ -51,6 +51,7 @@ export const isInside = (root: string, p: string) => {
   const q = key(normalize(p))
   return q === r || q.startsWith(r + '/')
 }
+export const sameFolder = (a: string, b: string) => isInside(a, b) && isInside(b, a)
 
 /** "LucioSiancas/Votelanding" → "LucioSianc…Votelanding" when too long */
 export function midTruncate(s: string, max = 26): string {

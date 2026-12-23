@@ -157,6 +157,14 @@ export interface ConsoleData {
   autoApprove?: boolean
   /** auto-accept file edits but keep asking before commands (agents with editsArgs) */
   acceptEdits?: boolean
+  /** model, effort and permission mode this console starts with (agents with tune); unset leaves the CLI's own */
+  model?: string
+  effort?: string
+  mode?: string
+  /** start as a copy of this conversation, which stays as it is */
+  forkFrom?: string
+  /** the branch of the console's own worktree (its cwd), when it was given one */
+  soloBranch?: string
   extraArgs?: string[]
   /** true while the console had a live process when the board was last saved */
   wasRunning?: boolean
@@ -184,7 +192,11 @@ export interface AgentDef {
     /** start under an id Fleetboard picks; without it the id is found after the first turn (Codex) */
     start?: (id: string) => string[]
     resume: (id: string) => string[]
+    /** continue a copy of `from` under a new id */
+    fork?: (from: string, id: string) => string[]
   }
+  /** takes --model, --effort and --permission-mode, with these values (a model may be any name) */
+  tune?: { models: string[]; efforts: string[]; modes: string[] }
   yoloArgs?: string[]
   /** middle permission level: file edits are auto-accepted, commands still ask */
   editsArgs?: string[]
@@ -214,10 +226,36 @@ export interface PtySpawnRequest {
   autoApprove?: boolean
   /** auto-accept file edits but keep asking before commands (agents with editsArgs) */
   acceptEdits?: boolean
+  /** model, effort and permission mode this console starts with (agents with tune); unset leaves the CLI's own */
+  model?: string
+  effort?: string
+  mode?: string
+  /** start as a copy of this conversation, which stays as it is */
+  forkFrom?: string
   profileId?: string
   extraArgs?: string[]
   /** shell command used by the custom agent */
   command?: string
+}
+
+/** A Claude Code conversation on this computer (main/transcripts.ts). */
+export interface SessionSummary {
+  id: string
+  title: string
+  cwd: string
+  /** the folder is still there */
+  exists: boolean
+  branch?: string
+  profileId?: string
+  /** last written to */
+  at: number
+  size: number
+  /** the text around a search's first match */
+  snippet?: string
+}
+export interface SessionContext {
+  tokens: number
+  model: string
 }
 
 export interface PtyInfo {

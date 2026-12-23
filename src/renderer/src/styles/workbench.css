@@ -1396,3 +1396,49 @@
 .ci-fb .ci-row-actions {
   padding-left: 0;
 }
+
+/* comments on a diff's lines */
+.gdl {
+  position: relative;
+}
+.gdl-add {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 16px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+}
+.gdl:hover .gdl-add,
+.gdl-add:focus-visible {
+  opacity: 1;
+}
+.gdl-draft {
+  display: block;
+  width: calc(100% - 16px);
+  margin: 4px 8px;
+  white-space: pre-wrap;
+}
+.gdl-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 4px 8px;
+  padding: 5px 8px;
+  border-left: 2px solid var(--accent);
+  background: var(--panel-2);
+  font-family: var(--font);
+  white-space: pre-wrap;
+}
+.gv-review {
+  gap: 8px;
+  padding: 8px 0;
+}

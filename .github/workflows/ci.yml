@@ -122,7 +122,7 @@ jobs:
         run: npx electron-vite build
 
       - name: Windows end-to-end
-        run: node --enable-source-maps --import ./test/support/register.mjs --test --test-concurrency=1 test/e2e/windows.test.ts test/e2e/smoke.test.ts
+        run: node --enable-source-maps --import ./test/support/register.mjs --test --test-concurrency=1 test/e2e/windows.test.ts test/e2e/smoke.test.ts test/e2e/solo-sessions.test.ts
         env:
           E2E_SHOTS: ${{ runner.temp }}/e2e-shots
 

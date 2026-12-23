@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
-import { Copy, Pause, Play, RotateCcw } from 'lucide-react'
-import type { ConsoleData } from '@shared/types'
+import { Copy, FileDiff, GitFork, Pause, Play, RotateCcw } from 'lucide-react'
+import type { ConsoleData, SessionContext } from '@shared/types'
 import { agentById } from '@shared/agents'
 import { request, errorText, invoke } from '../lib/api'
 import { useApp } from '../state/store'
@@ -153,7 +153,7 @@ export default function ConsoleNode({ node }: NodeProps<ConsoleData>) {
     try {
       await startConsole(node, term.cols, term.rows, resume)
       // From now on a reopened board asks before resuming.
-      useApp.getState().updateNodeData(node.id, { launch: 'ask' })
+      useApp.getState().updateNodeData(node.id, { launch: 'ask', forkFrom: undefined })
     } catch (e) {
       const why = errorText(e)
       term.write(`\r\n\x1b[31mCould not start ${agentLabel(node.data.agentId)}: ${why}\x1b[0m\r\n`)
@@ -211,7 +211,9 @@ export function ConsoleHeader({ node }: NodeProps<ConsoleData>) {
   const doing = useActivity((s) => (status === 'working' ? s.of[node.id] : undefined))
   // what its process was started with while it runs; what it would be started with otherwise
   const approving = useApp((s) => (s.live[node.id] ? !!s.approving[node.id] : undefined))
-  const yolo = approving ?? node.data.autoApprove ?? useApp.getState().settings.autoApprove
+  // auto mode counts as approving too (main/pty.ts), and is named for what it is
+  const auto = node.data.mode === 'auto' && !node.data.autoApprove
+  const yolo = auto ? false : approving ?? node.data.autoApprove ?? useApp.getState().settings.autoApprove
   return (
     <div className={`row grow st-${status}`} style={{ gap: 7, minWidth: 0 }}>
       <span className="agent-dot" style={{ background: agentColor(node.data.agentId) }} />
@@ -232,11 +234,18 @@ export function ConsoleHeader({ node }: NodeProps<ConsoleData>) {
           {node.data.name}
         </span>
       )}
-      <span className="node-sub">{agentLabel(node.data.agentId)}</span>
+      <span className="node-sub">{[agentLabel(node.data.agentId), node.data.model, node.data.effort].filter(Boolean).join(' · ')}</span>
       <FleetBadge id={node.id} />
       {yolo && agentById(node.data.agentId)?.yoloArgs && <span className="pill yolo">yolo</span>}
       {!yolo && node.data.acceptEdits && agentById(node.data.agentId)?.editsArgs && <span className="pill">edits</span>}
+      {!yolo && !node.data.acceptEdits && node.data.mode && <span className="pill">{node.data.mode}</span>}
+      {node.data.soloBranch && (
+        <span className="pill" title={`Its own worktree, on branch ${node.data.soloBranch}\n${node.data.cwd}`}>
+          worktree
+        </span>
+      )}
       <span className="spacer" />
+      <ContextMeter node={node} status={status} />
       <span className="status-pill" title={doing}>
         <span className="status-dot" />
         {doing ? <span className="status-doing">{doing}</span> : STATUS_TEXT[status]}
@@ -245,9 +254,35 @@ export function ConsoleHeader({ node }: NodeProps<ConsoleData>) {
   )
 }
 
+/** How much this conversation has in context, read from Claude Code's own log after each turn. */
+function ContextMeter({ node, status }: { node: NodeProps<ConsoleData>['node']; status: string }) {
+  const { agentId, sessionId, profileId } = node.data
+  const [ctx, setCtx] = useState<SessionContext | null>(null)
+  useEffect(() => {
+    if (agentId !== 'claude' || !sessionId) return setCtx(null)
+    let alive = true
+    const read = () => request('sessions:context', sessionId, profileId).then((c) => alive && setCtx(c), () => {})
+    void read()
+    // a long turn grows it too
+    const t = status === 'working' ? setInterval(read, 30_000) : undefined
+    return () => {
+      alive = false
+      clearInterval(t)
+    }
+  }, [agentId, sessionId, profileId, status])
+  if (!ctx) return null
+  return (
+    <span className="node-sub" title={`${ctx.tokens.toLocaleString()} tokens in context at the last reply (${ctx.model})`}>
+      {ctx.tokens < 1000 ? ctx.tokens : `${Math.round(ctx.tokens / 1000)}k`} ctx
+    </span>
+  )
+}
+
 export function ConsoleActions({ node }: NodeProps<ConsoleData>) {
   const status = useApp((s) => s.statuses[node.id])
   const live = useApp((s) => !!s.live[node.id])
+  // a team member's conversation is about its role in the team, which a copy would not have
+  const member = useFleet((s) => !!s.state?.members[node.id])
   return (
     <>
       {live && (
@@ -261,9 +296,28 @@ export function ConsoleActions({ node }: NodeProps<ConsoleData>) {
       )}
       <button
         className="icon-btn sm"
+        title="Review its changes"
+        onClick={() => useApp.getState().openDrawer('git', { path: node.data.cwd })}
+      >
+        <FileDiff size={13} />
+      </button>
+      {!member && node.data.sessionId && agentById(node.data.agentId)?.session?.fork && (
+        <button
+          className="icon-btn sm"
+          title="Fork: a new console with a copy of this conversation"
+          onClick={() => {
+            const { agentId, profileId, model, effort, mode, acceptEdits, autoApprove, cwd, soloBranch, sessionId } = node.data
+            spawnConsoles({ agentId, profileId, model, effort, mode, acceptEdits, autoApprove, places: [{ cwd, soloBranch }], forkFrom: sessionId, at: { x: node.x + node.w + 24, y: node.y } })
+          }}
+        >
+          <GitFork size={13} />
+        </button>
+      )}
+      <button
+        className="icon-btn sm"
         title="Duplicate"
         onClick={() =>
-          spawnConsoles({ agentId: node.data.agentId, profileId: node.data.profileId, group: node.groupId, at: { x: node.x + node.w + 24, y: node.y } })
+          spawnConsoles({ agentId: node.data.agentId, profileId: node.data.profileId, model: node.data.model, effort: node.data.effort, mode: node.data.mode, group: node.groupId, at: { x: node.x + node.w + 24, y: node.y } })
         }
       >
         <Copy size={13} />

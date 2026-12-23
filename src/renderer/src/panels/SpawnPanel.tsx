@@ -2,11 +2,19 @@ import { capabilitiesOf } from '@shared/capabilities'
 import { useEffect, useMemo, useState } from 'react'
 import { Bot, Check, Download, Minus, Plus, RefreshCw } from 'lucide-react'
 import type { Profile } from '@shared/types'
-import { AGENTS } from '@shared/agents'
-import { invoke } from '../lib/api'
+import { AGENTS, validModel } from '@shared/agents'
+import { errorText, invoke } from '../lib/api'
 import { useApp } from '../state/store'
-import { spawnConsoles } from '../engine/consoles'
+import { spawnConsoles, spawnIsolated } from '../engine/consoles'
 import { Modal, Switch } from '../ui/Modal'
+
+const PERMS: Record<string, [string, string]> = {
+  ask: ['Ask', 'Asks before it edits or runs things, except what your own settings allow.'],
+  edits: ['Accept edits', 'Edits files without asking. Commands still ask.'],
+  plan: ['Plan', 'Reads and proposes a plan. Changes nothing until you approve it.'],
+  auto: ['Auto', 'Claude Code’s classifier approves what looks safe and stops the rest. Needs a model that supports it.'],
+  yolo: ['Skip all prompts', 'Never asks. Use only on work you can throw away.']
+}
 
 /** "New console": pick an agent CLI (installed ones first), how many, profile and auto-approval. */
 export default function SpawnPanel({ agentId: initial, count: initialCount }: { agentId?: string; count?: number }) {
@@ -15,6 +23,11 @@ export default function SpawnPanel({ agentId: initial, count: initialCount }: { 
   const [agentId, setAgentId] = useState(initial ?? settings.defaultAgent)
   const [count, setCount] = useState(initialCount ?? 1)
   const [yolo, setYolo] = useState(settings.autoApprove)
+  const [perm, setPerm] = useState(settings.autoApprove ? 'yolo' : 'ask')
+  const [model, setModel] = useState('')
+  const [effort, setEffort] = useState('')
+  const [isolated, setIsolated] = useState(false)
+  const [busy, setBusy] = useState(false)
   const [profiles, setProfiles] = useState<Profile[]>([])
   const [profileId, setProfileId] = useState<string>('')
   const [showAll, setShowAll] = useState(false)
@@ -33,8 +46,27 @@ export default function SpawnPanel({ agentId: initial, count: initialCount }: { 
   const agentProfiles = profiles.filter((p) => p.agentId === agentId)
   const selected = list.find((a) => a.id === agentId)
 
-  const spawn = () => {
-    const ids = spawnConsoles({ agentId, count, autoApprove: yolo, profileId: profileId || undefined })
+  const tune = selected?.tune
+  const spawn = async () => {
+    if (busy) return
+    const opts = {
+      agentId,
+      count,
+      profileId: profileId || undefined,
+      ...(tune
+        ? { autoApprove: perm === 'yolo', acceptEdits: perm === 'edits', mode: tune.modes.includes(perm) ? perm : undefined, model: model.trim() || undefined, effort: effort || undefined }
+        : { autoApprove: yolo })
+    }
+    let ids: string[]
+    setBusy(true)
+    try {
+      ids = isolated ? await spawnIsolated(opts) : spawnConsoles(opts)
+    } catch (e) {
+      useApp.getState().toast(errorText(e), 'warn')
+      return
+    } finally {
+      setBusy(false)
+    }
     const [first] = ids
     useApp.getState().closePanel()
     if (first) setTimeout(() => (count === 1 ? useApp.getState().focusItem(first) : useApp.getState().fitAll()), 60)
@@ -74,7 +106,7 @@ export default function SpawnPanel({ agentId: initial, count: initialCount }: { 
             </button>
           </div>
           <span className="spacer" />
-          <button className="btn primary" disabled={!installed.has(agentId) && agentId !== 'shell'} onClick={spawn}>
+          <button className="btn primary" disabled={busy || (!!model.trim() && !!tune && !validModel(model.trim())) || (!installed.has(agentId) && agentId !== 'shell')} onClick={spawn}>
             Spawn {count > 1 ? count : ''} {selected?.name ?? ''}
           </button>
         </>
@@ -135,7 +167,49 @@ export default function SpawnPanel({ agentId: initial, count: initialCount }: { 
             </select>
           </div>
         )}
-        {selected?.yoloArgs && (
+        {tune && (
+          <>
+            <div className="settings-row">
+              <div className="grow">
+                <div>Model and effort</div>
+                <div className="muted small">Leave as they are for {selected.name}’s own defaults. Any full model name works too.</div>
+              </div>
+              <input className="input" style={{ width: 150 }} aria-label="Model" list="spawn-models" placeholder="Default model" value={model} onChange={(e) => setModel(e.target.value)} />
+              <datalist id="spawn-models">
+                {tune.models.map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
+              <select className="select" style={{ width: 130 }} aria-label="Effort" value={effort} onChange={(e) => setEffort(e.target.value)}>
+                <option value="">Default effort</option>
+                {tune.efforts.map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+            </div>
+            <div className="settings-row">
+              <div className="grow">
+                <div>Permissions</div>
+                <div className="muted small">{PERMS[perm]?.[1]}</div>
+              </div>
+              <select className="select" style={{ width: 200 }} aria-label="Permissions" value={perm} onChange={(e) => setPerm(e.target.value)}>
+                {Object.entries(PERMS).map(([id, [label]]) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </>
+        )}
+        <div className="settings-row">
+          <div className="grow">
+            <div>Own worktree</div>
+            <div className="muted small">Works on a copy of your last commit, on its own branch. Closing the console keeps the work.</div>
+          </div>
+          <Switch title="Give each console its own git worktree" on={isolated} onChange={setIsolated} />
+        </div>
+        {selected?.yoloArgs && !tune && (
           <div className="settings-row">
             <div className="grow">
               <div>Auto-approve</div>

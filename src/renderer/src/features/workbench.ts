@@ -2,5 +2,9 @@
 // The components are registered through nodes/registry.tsx and panels/registry.tsx; this module only
 // brings in the shared styles.
 import '../styles/workbench.css'
+import { registerEngine } from '../engine/engines'
+import { sweepSoloWorktrees } from '../engine/consoles'
+
+registerEngine(sweepSoloWorktrees)
 
 

@@ -33,7 +33,7 @@ npm run test:e2e   # the built app driven end to end under Xvfb, with a scripted
 FB_E2E_HEADLESS=1 npm run bench # opt-in 20/50-terminal responsiveness benchmark
 npm run test:linux # on Windows: the Linux unit + e2e suites in a container (needs Docker)
 #   npm run test:linux -- unit    the quick half
-#   29 of the 31 e2e files and 8 unit files never run on Windows; this is that ground, before CI sees it
+#   29 of the 32 e2e files and 8 unit files never run on Windows; this is that ground, before CI sees it
 # by hand, with the real CLIs (see docs/ARCHITECTURE.md, Testing):
 #   FLEETBOARD_REAL_CLAUDE_CONFIG=~/.claude   test/e2e/real/{team,console,sessions,handoff}.test.ts
 #   FLEETBOARD_REAL_CODEX=$(which codex)      test/e2e/real/codex-*.test.ts   (local mock model, no account)
@@ -98,6 +98,14 @@ From the bar: **1**–**9** pick a button, **Enter** on an empty bar runs the hi
 Your own uncommitted work is never touched: the team works from your last commit in separate worktrees. (That needs a git repository with a commit; in a folder without one, Fleetboard asks before the team works in your files directly.)
 
 Under the hood each team console is connected to a local MCP server (`fleet_plan`, `fleet_update_task`, `fleet_spawn_worker`, `fleet_spawn_reviewer`, `fleet_send`, `fleet_wait`, `fleet_merge`, `fleet_dismiss`, `fleet_status`, `fleet_ask_user`, `fleet_finish`, `fleet_report`), so it works with Claude Code, Codex and any CLI that speaks MCP.
+
+## Working with single agents
+
+- **Sessions** (in the chip row): every Claude Code conversation on this computer, whether the desktop app, a terminal, an editor or this board started it. Search what was said, then **Resume** it on the board or **Fork** it: a copy that leaves the original as it is. Fork a conversation that is still open in another app, since the two would not see each other's turns. A running console has a Fork button too.
+- **New console** sets Claude Code's model, effort and permissions (Ask, Accept edits, Plan, Auto, Skip all prompts) for that console.
+- **Own worktree** gives a console a copy of your last commit on its own `solo/…` branch, under `~/.fleetboard/worktrees/`. Closing the console keeps it. When the project is next opened, a worktree no console uses is removed only if it holds nothing: no edits, no new or ignored files (dependency folders aside), no unmerged commits.
+- **Review its changes** on a console opens Source control on its folder. Click **+** beside a line of a diff to comment, then send all the comments to an agent as one message.
+- Each Claude Code console shows how many tokens its last reply had in context. It is a count, not a percentage: the log does not say how big the window is.
 
 ## The Inbox on your phone
 

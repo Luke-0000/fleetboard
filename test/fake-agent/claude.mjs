@@ -43,6 +43,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === '--continue' || a === '-c') opts.cont = true
   else if (a === '--resume' || a === '-r') opts.resumeId = argv[i + 1] && !argv[i + 1].startsWith('-') ? val() : ''
   else if (a === '--session-id') opts.sessionId = val()
+  else if (a === '--fork-session') opts.fork = true
   else if (a === '--dangerously-skip-permissions') opts.mode = 'bypassPermissions'
 }
 
@@ -524,6 +525,10 @@ function onKeys(data) {
     if (!opts.resumeId) fail('Error: the session picker needs a person (pass a session id)')
     if (!history(opts.resumeId)) fail(`No conversation found with session ID: ${opts.resumeId}`)
     session = opts.resumeId
+    if (opts.fork) {
+      session = opts.sessionId ?? crypto.randomUUID()
+      fs.copyFileSync(transcriptOf(opts.resumeId), transcriptOf(session))
+    }
   } else if (opts.cont) {
     const latest = (() => {
       try {

@@ -17,6 +17,8 @@ import * as usage from './usage'
 import * as profiles from './profiles'
 import * as skills from './skills'
 import * as sweep from './sweep'
+import * as solo from './solo'
+import * as transcripts from './transcripts'
 import * as starter from './starter'
 import * as ci from './ci'
 import * as goal from './goal'
@@ -446,7 +448,7 @@ app.whenReady().then(async () => {
   await step('core', registerCore)
   // every module that takes IPC, in one list, so this reads as the map it looks like. skills used to
   // be registered from inside profiles, which made its handlers appear to come from nowhere.
-  const modules = { store, recovery, fsops, cli, agents, git, usage, profiles, skills, goal, knowledge, ci, sweep, starter, journal, update }
+  const modules = { store, recovery, fsops, cli, agents, git, usage, profiles, skills, goal, knowledge, ci, sweep, starter, journal, update, solo, transcripts }
   for (const [name, m] of Object.entries(modules)) await step(name, () => m.register(ctx))
   // these two start servers, so they are awaited rather than listed
   await step('teams', () => fleet.register(ctx))

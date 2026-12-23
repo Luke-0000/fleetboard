@@ -1,0 +1,135 @@
+import { useEffect, useState } from 'react'
+import { GitFork, History, RotateCcw } from 'lucide-react'
+import type { SessionSummary } from '@shared/types'
+import { errorText, request } from '../lib/api'
+import { allConsoles, useApp } from '../state/store'
+import { spawnConsoles } from '../engine/consoles'
+import { isInside } from '../workbench/paths'
+import { Modal, Seg } from '../ui/Modal'
+
+/** Written to this recently: probably open in another app, where the two would not see each other's turns. */
+const ACTIVE_MS = 3 * 60_000
+
+const ago = (t: number) => {
+  const min = Math.floor((Date.now() - t) / 60_000)
+  if (min < 1) return 'just now'
+  if (min < 60) return `${min} min ago`
+  if (min < 48 * 60) return `${Math.floor(min / 60)}h ago`
+  return new Date(t).toLocaleDateString()
+}
+
+/** Every Claude Code conversation on this computer, whichever app started it: find one, then resume it or fork it here. */
+export default function SessionsPanel() {
+  const project = useApp((s) => s.project)
+  const [query, setQuery] = useState('')
+  const [scope, setScope] = useState<'project' | 'all'>(project ? 'project' : 'all')
+  const [list, setList] = useState<SessionSummary[] | null>(null)
+  const [error, setError] = useState('')
+  const q = query.trim()
+
+  useEffect(() => {
+    let alive = true
+    setList(null)
+    setError('')
+    const t = setTimeout(
+      () => {
+        ;(q.length > 1 ? request('sessions:search', q) : request('sessions:list')).then(
+          (r) => alive && setList(r),
+          (e) => alive && setError(errorText(e))
+        )
+      },
+      q.length > 1 ? 350 : 0
+    )
+    return () => {
+      alive = false
+      clearTimeout(t)
+    }
+  }, [q])
+
+  const mine = (s: SessionSummary) =>
+    !!project && (isInside(project.path, s.cwd) || s.cwd.includes(`/worktrees/${project.id}/`))
+  const shown = (list ?? []).filter((s) => scope === 'all' || mine(s)).slice(0, 200)
+
+  const open = (s: SessionSummary, fork: boolean) => {
+    if (!project) return
+    const app = useApp.getState()
+    const [id] = spawnConsoles({
+      agentId: 'claude',
+      profileId: s.profileId,
+      places: [{ cwd: s.exists ? s.cwd : project.path }],
+      ...(fork ? { forkFrom: s.id } : { sessionId: s.id })
+    })
+    if (!s.exists) app.toast('That conversation’s folder is gone, so it opens in this project’s folder.', 'warn')
+    app.closePanel()
+    if (id) setTimeout(() => useApp.getState().focusItem(id), 60)
+  }
+
+  return (
+    <Modal
+      title="Sessions"
+      sub="Claude Code conversations on this computer, from the desktop app, a terminal, an editor or this board."
+      icon={<History size={17} />}
+      width={760}
+      height="78vh"
+    >
+      <div className="row" style={{ gap: 8, marginBottom: 10 }}>
+        <input className="input grow" autoFocus aria-label="Search sessions" placeholder="Search what was said" value={query} onChange={(e) => setQuery(e.target.value)} />
+        {project && (
+          <Seg
+            value={scope}
+            onChange={setScope}
+            options={[
+              { value: 'project', label: 'This project' },
+              { value: 'all', label: 'All' }
+            ]}
+          />
+        )}
+      </div>
+      <div role="status">
+        {error ? <div className="empty">{error}</div> : !list ? <div className="empty">{q.length > 1 ? 'Searching…' : 'Reading sessions…'}</div> : !shown.length && <div className="empty">{list.length ? `Nothing in this project. ${list.length} elsewhere: switch to All.` : 'No sessions found.'}</div>}
+      </div>
+      <div className="settings-rows">
+        {shown.map((s) => {
+          const here = allConsoles().find((c) => c.data.sessionId === s.id)
+          const active = !here && Date.now() - s.at < ACTIVE_MS
+          return (
+            <div className="settings-row" key={`${s.profileId ?? ''}${s.id}`} data-session={s.id}>
+              <div className="grow" style={{ minWidth: 0 }}>
+                <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={s.title}>
+                  {s.title}
+                </div>
+                {s.snippet && <div className="small" style={{ overflowWrap: 'anywhere' }}>{s.snippet}</div>}
+                <div className="muted small" title={s.cwd} style={{ overflowWrap: 'anywhere' }}>
+                  {[ago(s.at), s.cwd + (s.exists ? '' : ' (gone)'), s.branch].filter(Boolean).join(' · ')}
+                </div>
+                {active && <div className="small" style={{ color: 'var(--warn)' }}>Active moments ago. If it is open in another app, fork it: the two would not see each other’s turns.</div>}
+              </div>
+              {here ? (
+                <button
+                  className="btn sm"
+                  onClick={() => {
+                    const app = useApp.getState()
+                    const ws = app.project?.workspaces.find((w) => w.nodes.some((n) => n.id === here.id))
+                    if (ws) app.switchWorkspace(ws.id)
+                    app.closePanel()
+                    setTimeout(() => useApp.getState().focusItem(here.id), 60)
+                  }}
+                >
+                  Show
+                </button>
+              ) : (
+                <button className={`btn sm ${active ? '' : 'primary'}`} disabled={!project} onClick={() => open(s, false)}>
+                  <RotateCcw size={12} /> Resume
+                </button>
+              )}
+              <button className={`btn sm ${active ? 'primary' : ''}`} disabled={!project} title="Continue a copy; the original stays as it is" onClick={() => open(s, true)}>
+                <GitFork size={12} /> Fork
+              </button>
+            </div>
+          )
+        })}
+      </div>
+      {!project && <div className="muted small" style={{ marginTop: 10 }}>Open a project to resume a session on its board.</div>}
+    </Modal>
+  )
+}

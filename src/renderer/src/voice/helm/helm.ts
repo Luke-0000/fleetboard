@@ -70,7 +70,7 @@ export const useHelm = create<HelmState>(() => ({ card: null, thinking: false, d
 
 export const dismissHelm = () => useHelm.setState({ card: null })
 
-export const HELM_PANELS = ['ci', 'missionMap', 'loops', 'memory', 'knowledge', 'documents', 'diagrams', 'code', 'markdown', 'usage', 'settings', 'sweep', 'presets', 'git', 'chat', 'orchestrator', 'accounts', 'skills', 'journal']
+export const HELM_PANELS = ['ci', 'missionMap', 'loops', 'memory', 'knowledge', 'documents', 'diagrams', 'code', 'markdown', 'usage', 'settings', 'sweep', 'presets', 'git', 'chat', 'orchestrator', 'accounts', 'skills', 'journal', 'sessions']
 
 /** Read-only playbooks Helm may start without a click. */
 // only what starts no agents: the PR review and database playbooks are review-only in what they ask
